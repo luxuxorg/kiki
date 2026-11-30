@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **`kiki update` refreshes agent prompt bodies:** update now compares all eight
+  installed global agent prompt bodies with the current generated default. In a
+  TTY it prints a unified diff with three lines of context and asks per
+  differing agent to overwrite, keep, or overwrite this and all remaining
+  diffs; a transient non-blocking read error is retried after a fixed 10 ms
+  wait, and only end of input ends the questions. Without a TTY it prints only
+  the file and status, keeps the existing prompt text but still reconciles the
+  managed safety sections, and reports the file as pending. The new
+  `--overwrite-prompts` flag replaces every differing body without asking in
+  both modes, with status-only output. Prompt bodies are global; project paths
+  and commands remain in `.agentic/kiki/config.json` and models and permissions
+  in OpenCode project config. Permission preflight, backup, verification and
+  rollback are unchanged; no version pins or extra state were added. Existing
+  installations receive the refreshed prompts on their next `kiki update`.
+
 ## [3.2.0] — 2026-11-23
 
 ### Added

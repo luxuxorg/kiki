@@ -55,7 +55,7 @@ Commands:
   install              Install global native agents and Kiki package registration
   install --project <path>  Scaffold .agentic/kiki/ in a project
   init [path]          Initialize project configuration only
-  update [--global]    Refresh global Kiki installation; preserve project settings
+  update [--global] [--overwrite-prompts]  Refresh global Kiki installation; preserve project settings
   reset --project <path>    Remove project Kiki agent overrides after backup
   status [path]       Show global/project configuration
   stats [path]        Summarize local usage diagnostics (read-only)

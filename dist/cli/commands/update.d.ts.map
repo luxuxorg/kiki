@@ -1,1 +1,1 @@
-{"version":3,"file":"update.d.ts","sourceRoot":"","sources":["../../../src/cli/commands/update.ts"],"names":[],"mappings":"AAGA,wBAAsB,MAAM,CAAC,IAAI,GAAE,MAAM,EAAE,GAAG,MAAW,GAAG,OAAO,CAAC,IAAI,CAAC,CAIxE"}
+{"version":3,"file":"update.d.ts","sourceRoot":"","sources":["../../../src/cli/commands/update.ts"],"names":[],"mappings":"AAGA,MAAM,WAAW,UAAU;IACzB,IAAI,EAAE,OAAO,CAAC;IACd,gBAAgB,EAAE,OAAO,CAAC;CAC3B;AAED,iFAAiF;AACjF,wBAAgB,eAAe,CAAC,IAAI,EAAE,MAAM,EAAE,GAAG,UAAU,CAa1D;AAED,wBAAsB,MAAM,CAAC,IAAI,GAAE,MAAM,EAAE,GAAG,MAAW,GAAG,OAAO,CAAC,IAAI,CAAC,CAOxE"}

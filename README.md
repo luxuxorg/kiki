@@ -102,6 +102,7 @@ To refresh a global installation:
 ```bash
 kiki update
 # equivalent: kiki update --global
+# kiki update --overwrite-prompts  # replace differing prompts without asking
 # OpenCode reloads configuration changes; use /reload to force a refresh.
 ```
 
@@ -111,8 +112,8 @@ one marked top-level `permissions` ask (`git push *`) and a marked top-level
 `policies` block with 14 secret read/edit denies, verifies all of them, then
 removes permission fields from the native agent Markdown. Kiki appends its
 fragments after existing user entries and preserves user rules at both managed
-locations. Existing prompts, other frontmatter and config-level models are
-preserved; fresh agent files use the installed templates. Previous files are
+locations. Other frontmatter and config-level models are preserved; fresh agent
+files use the installed templates. Previous files are
 backed up. Each exact `(action, resource, effect)` tuple that matches the role's
 known generated defaults — its recorded history or the fresh baseline — is
 retired, and the fresh role defaults are written; unknown custom rules keep
@@ -124,18 +125,35 @@ evidence. `kiki install --force` does not bypass these checks.
 
 A failed write or verification restores the original files; if restoration is
 incomplete, the error reports the failures and the backup directory. The global
-update path keeps its pre-existing post-write verification; it does not add an
-exact pre-write byte precondition for a concurrent external edit.
+update path keeps its pre-existing post-write verification. During prompt
+refresh it also snapshots the target files before consent and revalidates them
+before backup and writes; a detected change aborts with no changes applied. This
+is a transient check for the reviewed run, not a persistent precondition.
 
-There is no ownership hash or drift gate. Any existing `kiki/state.json` (for
-example `~/.config/opencode/kiki/state.json`) is ignored and left untouched:
+No persistent ownership hash or `kiki/state.json` is introduced or used. Any
+existing `kiki/state.json` (for example
+`~/.config/opencode/kiki/state.json`) is ignored and left untouched:
 install/update neither reads, writes nor deletes it.
 
-**Prompt preservation:** `update` adds or refreshes only the managed baseline
-behavior section and the binding consent line; it does not regenerate the rest
-of an existing agent prompt body. Project prompt overrides remain separate: a
-project file such as `.opencode/agents/kiki-reviewer.md` replaces the global
-prompt for that project and does not receive later global prompt updates.
+**Prompt refresh:** on `kiki update`, all eight installed global agent prompt
+bodies are compared with the current generated default for their role. In a TTY,
+each differing agent shows a unified diff with three lines of context and asks
+whether to overwrite it, keep it, or apply one answer to all remaining agents; a
+transient non-blocking read error is retried after a fixed 10 ms wait, and only
+end of input ends the questions. Without a TTY — and with `--overwrite-prompts`,
+which replaces every differing body without asking in both modes — the output is
+status-only: the file and its status, never prompt content. Differing bodies that
+are not overwritten keep their existing prompt text and are reported as pending;
+the managed baseline-behavior and permission-request sections are still
+reconciled, so the file can still be written. These prompt bodies are global;
+project-specific paths and commands stay in `.agentic/kiki/config.json`, and
+models and permissions stay in the OpenCode project config. The permission
+preflight, backup, post-write verification and rollback behavior is unchanged,
+with no version pins or extra state. This is not a live rollout: existing
+installations receive the refreshed prompts on their next `kiki update`.
+Project prompt overrides remain separate: a project file such as
+`.opencode/agents/kiki-reviewer.md` replaces the global prompt for that project
+and does not receive later global prompt updates.
 
 ## Using Kiki in OpenCode
 

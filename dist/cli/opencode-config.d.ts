@@ -1,4 +1,5 @@
 import { KikiConfig } from './config.js';
+import { type InstalledPromptInput, type PromptRefreshResult, type RefreshInstalledPromptsOptions } from './prompt-refresh.js';
 export type Settings = Record<string, any>;
 export declare const AGENT_NAMES: string[];
 export interface ModelSelection {
@@ -69,6 +70,23 @@ export declare function baselineAgents(config?: KikiConfig): Record<string, {
     settings: Settings;
     prompt: string;
 }>;
+export declare function nativeAgentContent(name: string, existingText?: string): string;
+/**
+ * Compare each installed parsed prompt body with the freshly generated default
+ * for that role. Equal bodies are left alone. Differing bodies print a line
+ * diff and, only in a TTY, ask per agent; `all` overwrites this and all
+ * remaining diffs without further questions, and `--overwrite-prompts`
+ * (`overwriteAll`) does so from the start even without a TTY. The first EOF
+ * latches for the whole run: every remaining difference is kept and reported
+ * without reading stdin again. Without a TTY the prompt bodies/diffs are never
+ * printed, only the file path and status; a TTY shows the diff and asks. Files
+ * are revalidated against the reviewed target snapshots after the decisions and
+ * any existence/byte/mode drift aborts before the caller backs up or writes.
+ * Installed bytes are always validated with both managed helpers first, so
+ * malformed/duplicate/conflicting sections still fail closed even when the
+ * caller would overwrite the body.
+ */
+export declare function refreshInstalledAgentPrompts(agents: readonly InstalledPromptInput[], options?: RefreshInstalledPromptsOptions): PromptRefreshResult[];
 interface FileSnapshot {
     file: string;
     existed: boolean;
@@ -85,7 +103,7 @@ export declare function patchAgentPermissions(file: string, agent: string, rules
 export declare function duplicateAgentConfigKeys(file: string): string[];
 export declare function permissionArrayHasComments(file: string, agent: string): boolean;
 export type { FileSnapshot };
-export declare function installGlobalFiles(directory?: string, update?: boolean): void;
+export declare function installGlobalFiles(directory?: string, update?: boolean, overwritePrompts?: boolean): void;
 /**
  * `kiki init` is metadata-only. Validate every existing global and project
  * config tier so malformed input fails before any metadata write, but never

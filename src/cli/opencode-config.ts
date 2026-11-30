@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from 'fs';
 import { dirname, join, resolve } from 'path';
 import { homedir } from 'os';
 import { randomUUID } from 'crypto';
@@ -15,6 +15,20 @@ import {
   type PermissionSource,
 } from './permission-consolidation.js';
 import { currentPackageSpec, prepareRegistration } from './oc2-registration.js';
+import {
+  assertTargetFilesUnchanged,
+  escapeTerminalControl,
+  readPromptLineWith,
+  snapshotTargetFiles,
+  unifiedLineDiff,
+  type InstalledPromptInput,
+  type PromptRefreshAnswer,
+  type PromptRefreshChoice,
+  type PromptRefreshInfo,
+  type PromptRefreshResult,
+  type RefreshInstalledPromptsOptions,
+  type TargetFileState,
+} from './prompt-refresh.js';
 
 export type Settings = Record<string, any>;
 export const AGENT_NAMES = ['kiki-orchestrator', 'kiki-brainstormer', 'kiki-planner',
@@ -446,28 +460,210 @@ function withProjectConfigPointer(prompt: string): string {
   return `${head}${PROJECT_CONFIG_POINTER.trim()}\n\n${prompt.slice(index)}`;
 }
 
-function nativeAgentContent(name: string, existingText?: string): string {
+export function nativeAgentContent(name: string, existingText?: string): string {
   const baseline = baselineAgents()[name];
   if (existingText !== undefined) {
-    // This permission round deliberately does not refresh prompt, description or
-    // mode bytes; it strips only the permission fields from the markdown. The
-    // canonical arrays live in the global config.
     const existing = parseAgent(existingText, name);
-    const settings: Settings = { ...existing.settings };
-    delete settings.model;
-    delete settings.permissions;
-    delete settings.permission;
-    return renderAgentFile(settings, withBaselineBehaviorPrompt(
+    return renderAgentFile(stripNativeFields(existing.settings), withBaselineBehaviorPrompt(
       withPermissionRequestPrompt(existing.prompt), name,
     ));
   }
-  const settings: Settings = { ...baseline.settings };
-  delete settings.model;
-  delete settings.permissions;
-  delete settings.permission;
-  return renderAgentFile(settings, withBaselineBehaviorPrompt(
-    withPermissionRequestPrompt(withProjectConfigPointer(baseline.prompt)), name,
-  ));
+  return renderAgentFile(stripNativeFields(baseline.settings),
+    generatedNativePrompt(name, baseline.prompt));
+}
+
+function stripNativeFields(settings: Settings): Settings {
+  const result: Settings = { ...settings };
+  delete result.model;
+  delete result.permissions;
+  delete result.permission;
+  return result;
+}
+
+function generatedNativePrompt(name: string, baselinePrompt: string): string {
+  return withBaselineBehaviorPrompt(
+    withPermissionRequestPrompt(withProjectConfigPointer(baselinePrompt)), name,
+  );
+}
+
+function readPromptLine(): string | undefined {
+  const buffer = Buffer.alloc(1);
+  return readPromptLineWith({
+    readByte: () => {
+      const read = readSync(0, buffer, 0, 1, null);
+      return read === 0 ? -1 : buffer[0];
+    },
+    // fd 0 may be a non-blocking TTY; a short blocking wait avoids a busy loop.
+    wait: () => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10); },
+  });
+}
+
+/** Production chooser: read one answer synchronously; EOF latches for the run. */
+function readPromptChoice(
+  info: PromptRefreshInfo,
+  readLine: () => string | undefined = readPromptLine,
+): PromptRefreshAnswer {
+  const label = escapeTerminalControl(info.file ?? info.name);
+  for (;;) {
+    process.stdout.write(`${label}: overwrite / keep / all? [o/k/a] `);
+    const line = readLine();
+    if (line === undefined) {
+      // The question has no trailing newline. End it here only for EOF so a
+      // following pending status cannot concatenate onto the prompt, while a
+      // normally answered line keeps the terminal's own newline.
+      process.stdout.write('\n');
+      return 'eof';
+    }
+    const value = line.trim().toLowerCase();
+    if (value === 'o' || value === 'overwrite') return 'overwrite';
+    if (value === 'k' || value === 'keep' || value === '') return 'keep';
+    if (value === 'a' || value === 'all') return 'all';
+    console.log('Please answer o (overwrite), k (keep) or a (all).');
+  }
+}
+
+interface PlannedPrompt {
+  agent: InstalledPromptInput;
+  settings: Settings;
+  currentBody: string;
+  targetBody: string;
+  reconciled: string;
+  diff: string;
+  unchanged: boolean;
+}
+
+/**
+ * Compare each installed parsed prompt body with the freshly generated default
+ * for that role. Equal bodies are left alone. Differing bodies print a line
+ * diff and, only in a TTY, ask per agent; `all` overwrites this and all
+ * remaining diffs without further questions, and `--overwrite-prompts`
+ * (`overwriteAll`) does so from the start even without a TTY. The first EOF
+ * latches for the whole run: every remaining difference is kept and reported
+ * without reading stdin again. Without a TTY the prompt bodies/diffs are never
+ * printed, only the file path and status; a TTY shows the diff and asks. Files
+ * are revalidated against the reviewed target snapshots after the decisions and
+ * any existence/byte/mode drift aborts before the caller backs up or writes.
+ * Installed bytes are always validated with both managed helpers first, so
+ * malformed/duplicate/conflicting sections still fail closed even when the
+ * caller would overwrite the body.
+ */
+export function refreshInstalledAgentPrompts(
+  agents: readonly InstalledPromptInput[],
+  options: RefreshInstalledPromptsOptions = {},
+): PromptRefreshResult[] {
+  const print = options.print ?? ((line: string) => console.log(line));
+  const choose = options.choose
+    ?? ((info: PromptRefreshInfo) => readPromptChoice(info, options.readLine));
+  const baselines = baselineAgents();
+  const showPreview = options.interactive === true && options.overwriteAll !== true;
+
+  // Validate every installed body before any question. Managed-section checks
+  // stay ahead of consent, and an EOF latched in the question phase cannot make
+  // a later role throw from parsing.
+  const planned: PlannedPrompt[] = agents.map((agent) => {
+    const baseline = baselines[agent.name];
+    if (!baseline) throw new Error(`Unknown Kiki agent: ${agent.name}`);
+    const parsed = parseAgent(agent.text, agent.name);
+    const currentBody = parsed.prompt;
+    const settings = stripNativeFields(parsed.settings);
+    const targetBody = generatedNativePrompt(agent.name, baseline.prompt);
+    const reconciled = withBaselineBehaviorPrompt(
+      withPermissionRequestPrompt(currentBody), agent.name,
+    );
+    const unchanged = currentBody === targetBody;
+    return {
+      agent,
+      settings,
+      currentBody,
+      targetBody,
+      reconciled,
+      unchanged,
+      diff: unchanged ? '' : unifiedLineDiff(
+        currentBody,
+        targetBody,
+        `${agent.file ?? agent.name} (installed)`,
+        `${agent.file ?? agent.name} (generated)`,
+      ),
+    };
+  });
+
+  const results: PromptRefreshResult[] = [];
+  let overwriteAll = options.overwriteAll === true;
+  let eofLatched = false;
+
+  for (const plan of planned) {
+    const { agent, settings, currentBody, targetBody, reconciled, diff, unchanged } = plan;
+    const label = escapeTerminalControl(agent.file ?? agent.name);
+    if (unchanged) {
+      print(`[no-op] ${label}: current generated default.`);
+      results.push({
+        name: agent.name,
+        ...(agent.file !== undefined ? { file: agent.file } : {}),
+        outcome: 'unchanged',
+        diff: '',
+        content: renderAgentFile(settings, currentBody),
+      });
+      continue;
+    }
+
+    if (showPreview) print(diff);
+
+    let choice: PromptRefreshChoice;
+    let pendingReason: 'non-tty' | 'eof' | undefined = options.interactive ? undefined : 'non-tty';
+    if (overwriteAll) {
+      choice = 'overwrite';
+    } else if (eofLatched) {
+      choice = 'keep';
+      pendingReason = 'eof';
+    } else if (!options.interactive) {
+      choice = 'keep';
+    } else {
+      const answer = choose({ name: agent.name, file: agent.file, diff });
+      if (answer === 'eof') {
+        eofLatched = true;
+        choice = 'keep';
+        pendingReason = 'eof';
+      } else {
+        choice = answer;
+      }
+    }
+    if (choice === 'all') {
+      overwriteAll = true;
+      choice = 'overwrite';
+    }
+
+    if (choice === 'overwrite') {
+      print(`[updated] ${label}: selected for replacement with the current generated default.`);
+    } else if (pendingReason === 'eof') {
+      print(`[pending] ${label}: prompt differs from the current generated default; kept (input ended).`);
+    } else if (pendingReason === 'non-tty') {
+      print(`[pending] ${label}: prompt differs from the current generated default; kept (no interactive terminal).`);
+    } else {
+      const note = reconciled === currentBody
+        ? ' Existing prompt kept.'
+        : ' Existing prompt kept; managed safety sections reconciled.';
+      print(`[kept] ${label}: prompt differs from the current generated default.${note}`);
+    }
+
+    results.push({
+      name: agent.name,
+      ...(agent.file !== undefined ? { file: agent.file } : {}),
+      outcome: choice === 'overwrite' ? 'overwritten' : 'kept',
+      diff,
+      content: renderAgentFile(
+        settings,
+        choice === 'overwrite' ? targetBody : reconciled,
+      ),
+    });
+  }
+
+  // Reject any existence/byte/mode drift in the reviewed target snapshots
+  // (including prompt files, configs, registration and the workflow) after the
+  // decisions and before the caller backs up or writes anything. This covers
+  // keep, EOF, flag and overwrite paths.
+  assertTargetFilesUnchanged(options.targets ?? []);
+
+  return results;
 }
 
 interface FileSnapshot {
@@ -954,7 +1150,7 @@ function removeAgentPermissions(file: string, names: string[]): boolean {
   return text !== before;
 }
 
-export function installGlobalFiles(directory = globalDirectory(), update = false): void {
+export function installGlobalFiles(directory = globalDirectory(), update = false, overwritePrompts = false): void {
   // Validate malformed tiers before any write.
   const configs = configFiles(directory, true);
   for (const file of configs) {
@@ -990,11 +1186,49 @@ export function installGlobalFiles(directory = globalDirectory(), update = false
   console.log('Kiki permission plan (verbatim):');
   console.log(report.length ? report.join('\n') : '  (no existing permission rules)');
 
+  // Snapshot every plausible planned target before any question so drift during
+  // the chooser (or after the decisions) is rejected before backup/writes.
+  const reviewedTargets: TargetFileState[] = update
+    ? snapshotTargetFiles([
+      ...configs,
+      targetFile,
+      ...registration.files,
+      ...AGENT_NAMES.map(name => nativeAgentFile(directory, name)),
+      join(directory, 'kiki/agentic-workflow.md'),
+      join(directory, 'opencode.json'),
+      join(directory, 'opencode.jsonc'),
+      join(directory, 'cli.json'),
+      join(directory, 'cli.jsonc'),
+    ])
+    : [];
+
+  // `kiki update` compares every installed prompt body with the freshly
+  // generated default. Interactive answers are injected only when both streams
+  // are a TTY; otherwise differing bodies are kept and reported as pending.
+  const refreshed = new Map<string, string>(
+    (update
+      ? refreshInstalledAgentPrompts(
+        AGENT_NAMES
+          .filter(name => states.get(name)!.hasNative)
+          .map(name => ({
+            name,
+            file: nativeAgentFile(directory, name),
+            text: states.get(name)!.markdownText!,
+          })),
+        {
+          interactive: process.stdin.isTTY === true && process.stdout.isTTY === true,
+          overwriteAll: overwritePrompts,
+          targets: reviewedTargets,
+        },
+      )
+      : []).map(result => [result.name, result.content]),
+  );
+
   const writes: { file: string; content: string }[] = [];
   for (const name of AGENT_NAMES) {
     const state = states.get(name)!;
     const native = nativeAgentFile(directory, name);
-    const content = nativeAgentContent(name, state.markdownText);
+    const content = refreshed.get(name) ?? nativeAgentContent(name, state.markdownText);
     if (!state.hasNative || readFileSync(native, 'utf8') !== content) {
       writes.push({ file: native, content });
     }
@@ -1037,6 +1271,11 @@ export function installGlobalFiles(directory = globalDirectory(), update = false
       );
     }
   }
+
+  // Revalidate every planned target immediately before the no-change return or
+  // backup/write. Any created, deleted or modified file (bytes or mode) since
+  // the reviewed snapshot aborts with no applied changes.
+  if (update) assertTargetFilesUnchanged(reviewedTargets);
 
   if (!needsChange) {
     console.log(`Kiki ${update ? 'updated' : 'installed'} globally in ${directory}. Restart OpenCode to load it.`);
