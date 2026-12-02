@@ -143,11 +143,17 @@ transient non-blocking read error is retried after a fixed 10 ms wait, and only
 end of input ends the questions. Without a TTY — and with `--overwrite-prompts`,
 which replaces every differing body without asking in both modes — the output is
 status-only: the file and its status, never prompt content. Differing bodies that
-are not overwritten keep their existing prompt text and are reported as pending;
-the managed baseline-behavior and permission-request sections are still
-reconciled, so the file can still be written. These prompt bodies are global;
-project-specific paths and commands stay in `.agentic/kiki/config.json`, and
-models and permissions stay in the OpenCode project config. The permission
+are not overwritten keep their existing prompt text and are reported as pending.
+The managed baseline-behavior and permission-request sections are
+generator-owned: a single differing managed baseline-behavior or
+permission-request section is replaced with the current generated section,
+surrounding custom prompt text is preserved, and the file can still be written;
+duplicate managed headings still stop the update before any write. A managed
+section extends to the next `##` heading; place custom text before it or under
+a following `##` heading. These prompt
+bodies are global; project-specific paths and commands stay in
+`.agentic/kiki/config.json`, and models and permissions stay in the OpenCode
+project config. The permission
 preflight, backup, post-write verification and rollback behavior is unchanged,
 with no version pins or extra state. This is not a live rollout: existing
 installations receive the refreshed prompts on their next `kiki update`.
@@ -391,14 +397,14 @@ and 14 managed policy statements.
   `npm publish`) run under `allow shell *`; the binding prompt and the transcript
   are the control, not a command catalog.
 - **Tool and route boundaries are prompt-governed.** The alternate-route
-  permission rules are retired. Generated prompts tell the brainstormer and
-  planner that web research is allowed; the orchestrator's line forbids web,
-  MCP and Code Mode while limiting delegation to the seven Kiki roles; every
-  other role is told no web, no MCP, no delegation and no Code Mode. These are
-  behavioral rules: Web, MCP, delegation, Code Mode and access outside the
-  project are mechanically open at the OpenCode default. The orchestrator's
-  coordination-only limit is likewise prompt-level. No rule here is a
-  containment claim.
+  permission rules are retired. Generated prompts tell the brainstormer,
+  planner, implementer, gui-designer, reviewer and escalation that web research
+  and MCP are allowed; the orchestrator's line forbids web, MCP and Code Mode
+  while limiting delegation to the seven Kiki roles; the historian is told no
+  web, no MCP, no delegation and no Code Mode. These are behavioral rules: Web,
+  MCP, delegation, Code Mode and access outside the project are mechanically
+  open at the OpenCode default. The orchestrator's coordination-only limit is
+  likewise prompt-level. No rule here is a containment claim.
 - **Managed top-level customs are preserved.** Kiki appends its two marked
   fragments after existing user entries in the global `permissions` and
   `policies` arrays, never rewrites or deduplicates user rules, and recognizes

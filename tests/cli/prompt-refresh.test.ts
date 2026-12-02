@@ -351,8 +351,85 @@ CUSTOM REVIEWER SENTINEL
     }
   });
 
-  it('does_not_weaken_fail_closed_managed_section_guards', () => {
-    const conflicting = `---
+  it('reconciles_one_conflicting_managed_section', () => {
+    const custom = `---
+description: Custom reviewer
+mode: subagent
+---
+# Custom reviewer
+
+KEEP CUSTOM BODY
+
+## Kiki baseline behavior (v1)
+
+Old managed content.
+`;
+    const file = writeMd('kiki-reviewer', custom);
+    const [result] = refreshInstalledAgentPrompts(
+      [{ name: 'kiki-reviewer', file, text: readFileSync(file, 'utf8') }],
+      { interactive: true, choose: () => 'keep', print: () => {} },
+    );
+    expect(result.outcome).toBe('kept');
+    const { prompt } = parseAgent(result.content, 'kiki-reviewer');
+    expect(prompt).toContain('KEEP CUSTOM BODY');
+    expect(prompt).not.toContain('Old managed content.');
+    expect(prompt.split('## Kiki baseline behavior (v1)').length - 1).toBe(1);
+    expect(prompt).toContain('Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.');
+  });
+
+  it('reconciles_one_conflicting_permission_request_section', () => {
+    const custom = `---
+description: Custom reviewer
+mode: subagent
+---
+# Custom reviewer
+
+CUSTOM PERMISSION BODY
+
+## Kiki managed permission requests (v1)
+
+Different managed text.
+`;
+    const file = writeMd('kiki-reviewer', custom);
+    const [result] = refreshInstalledAgentPrompts(
+      [{ name: 'kiki-reviewer', file, text: readFileSync(file, 'utf8') }],
+      { interactive: true, choose: () => 'keep', print: () => {} },
+    );
+    const { prompt } = parseAgent(result.content, 'kiki-reviewer');
+    expect(prompt).toContain('CUSTOM PERMISSION BODY');
+    expect(prompt).not.toContain('Different managed text.');
+    expect(prompt.split('## Kiki managed permission requests (v1)').length - 1).toBe(1);
+  });
+
+  it('non_tty_reconciles_one_conflicting_managed_section_and_stays_status_only', () => {
+    const custom = `---
+description: Custom reviewer
+mode: subagent
+---
+# Custom reviewer
+
+NONTTY CUSTOM BODY
+
+## Kiki baseline behavior (v1)
+
+Old managed content.
+`;
+    const file = writeMd('kiki-reviewer', custom);
+    const printed: string[] = [];
+    const [result] = refreshInstalledAgentPrompts(
+      [{ name: 'kiki-reviewer', file, text: readFileSync(file, 'utf8') }],
+      { interactive: false, print: line => printed.push(line) },
+    );
+    expect(result.outcome).toBe('kept');
+    const output = printed.join('\n');
+    statusOnly(output, 'NONTTY CUSTOM BODY');
+    const { prompt } = parseAgent(result.content, 'kiki-reviewer');
+    expect(prompt).toContain('NONTTY CUSTOM BODY');
+    expect(prompt).not.toContain('Old managed content.');
+  });
+
+  it('duplicate_managed_section_still_throws', () => {
+    const duplicate = `---
 description: Custom reviewer
 mode: subagent
 ---
@@ -360,12 +437,17 @@ mode: subagent
 
 ## Kiki baseline behavior (v1)
 
-Conflicting content.
+First.
+
+## Kiki baseline behavior (v1)
+
+Second.
 `;
+    const file = writeMd('kiki-reviewer', duplicate);
     expect(() => refreshInstalledAgentPrompts(
-      [{ name: 'kiki-reviewer', file: writeMd('kiki-reviewer', conflicting), text: conflicting }],
+      [{ name: 'kiki-reviewer', file, text: readFileSync(file, 'utf8') }],
       { interactive: true, choose: () => 'overwrite' },
-    )).toThrow(/conflict|managed/i);
+    )).toThrow(/managed|conflict|duplicate/i);
   });
 
   it('keep_reports_when_managed_safety_sections_were_reconciled', () => {

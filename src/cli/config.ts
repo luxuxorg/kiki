@@ -258,13 +258,13 @@ const BASELINE_BEHAVIOR_HEADING = '## Kiki baseline behavior (v1)';
 const WORKTREE_BEHAVIOR_SENTENCE = 'Die Regeln aus Main gelten auch im Worktree.';
 
 function behaviorToolLine(agent: string): string {
-  if (agent === 'kiki-brainstormer' || agent === 'kiki-planner') {
-    return 'Verhaltensregel: Web-Recherche ist erlaubt; kein MCP, keine Delegation, kein Code Mode.';
-  }
   if (agent === 'kiki-orchestrator') {
     return 'Verhaltensregel: Kein Web, kein MCP, kein Code Mode; Delegation nur an die sieben Kiki-Rollen.';
   }
-  return 'Verhaltensregel: Kein Web, kein MCP, keine Delegation, kein Code Mode.';
+  if (agent === 'kiki-historian') {
+    return 'Verhaltensregel: Kein Web, kein MCP, keine Delegation, kein Code Mode.';
+  }
+  return 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.';
 }
 
 function baselineBehaviorSection(agent: string, eol: string): string {
@@ -283,36 +283,54 @@ function insertBeforePermissionTail(prompt: string, fragment: string, eol: strin
   return `${head}${head ? `${eol}${eol}` : ''}${fragment}${tail ? `${eol}${eol}${tail}` : ''}`;
 }
 
+function replaceManagedSection(prompt: string, heading: string, section: string, eol: string): string {
+  const start = prompt.search(new RegExp(`^${heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'));
+  if (start < 0) throw new Error(`Missing managed section: ${heading}`);
+  const afterHeading = start + heading.length;
+  const next = prompt.slice(afterHeading).search(/^## /m);
+  const end = next < 0 ? prompt.length : afterHeading + next;
+  const before = prompt.slice(0, start).replace(/(?:\r?\n)+$/, '');
+  const after = prompt.slice(end).replace(/^(?:\r?\n)+/, '');
+  const trailing = after === '' && prompt.endsWith(eol) ? eol : '';
+  return `${before}${before ? `${eol}${eol}` : ''}${section}${trailing}${after ? `${eol}${eol}${after}` : ''}`;
+}
+
 /**
  * One small idempotent managed behavior section plus a targeted exact
- * old-consent replacement. Existing custom prompt bytes are preserved; a
- * conflicting or duplicate managed heading stops instead of overwriting.
+ * old-consent replacement. Surrounding custom prompt text is preserved;
+ * blank-line runs around a replaced section are normalized. One
+ * conflicting managed section is replaced by the generated section; a
+ * duplicate managed heading stops instead of guessing. The section is settled
+ * before consent insertion so the inserted consent cannot fall inside the
+ * replaced slice.
  */
 export function withBaselineBehaviorPrompt(prompt: string, agent: string): string {
   const eol = prompt.includes('\r\n') ? '\r\n' : '\n';
-  const section = baselineBehaviorSection(agent, eol).split('\n').join(eol);
+  const section = baselineBehaviorSection(agent, eol);
   let result = prompt;
 
-  if (result.includes(LEGACY_PERMISSION_BLOCK_PROMPT)) {
-    result = result.split(LEGACY_PERMISSION_BLOCK_PROMPT).join(PERMISSION_BLOCK_PROMPT);
-  } else if (!result.includes(PERMISSION_BLOCK_PROMPT)) {
-    result = insertBeforePermissionTail(result, PERMISSION_BLOCK_PROMPT, eol);
-  }
-
   const headings = result.match(/^## Kiki baseline behavior \(v1\)$/gm) ?? [];
-  if (headings.length === 0) {
-    return insertBeforePermissionTail(result, section, eol);
-  }
   if (headings.length > 1) {
     throw new Error('Duplicate managed behavior sections; refusing to overwrite prompt text.');
   }
-  const index = result.search(/^## Kiki baseline behavior \(v1\)$/m);
-  const afterHeading = index + BASELINE_BEHAVIOR_HEADING.length;
-  const nextHeading = result.slice(afterHeading).search(/^## /m);
-  const end = nextHeading < 0 ? result.length : afterHeading + nextHeading;
-  const observed = result.slice(index, end).replace(/\r\n/g, '\n').trimEnd();
-  if (observed !== section.replace(/\r\n/g, '\n').trimEnd()) {
-    throw new Error('Conflicting managed behavior section; refusing to overwrite prompt text.');
+  if (headings.length === 0) {
+    result = insertBeforePermissionTail(result, section, eol);
+  } else {
+    const index = result.search(/^## Kiki baseline behavior \(v1\)$/m);
+    const afterHeading = index + BASELINE_BEHAVIOR_HEADING.length;
+    const nextHeading = result.slice(afterHeading).search(/^## /m);
+    const end = nextHeading < 0 ? result.length : afterHeading + nextHeading;
+    const observed = result.slice(index, end).replace(/\r\n/g, '\n').trimEnd();
+    if (observed !== section.replace(/\r\n/g, '\n').trimEnd()) {
+      result = replaceManagedSection(result, BASELINE_BEHAVIOR_HEADING, section, eol);
+    }
+  }
+
+  if (result.includes(LEGACY_PERMISSION_BLOCK_PROMPT)) {
+    return result.split(LEGACY_PERMISSION_BLOCK_PROMPT).join(PERMISSION_BLOCK_PROMPT);
+  }
+  if (!result.includes(PERMISSION_BLOCK_PROMPT)) {
+    return insertBeforePermissionTail(result, PERMISSION_BLOCK_PROMPT, eol);
   }
   return result;
 }
@@ -323,8 +341,9 @@ const PERMISSION_REQUEST_HEADING = '## Kiki managed permission requests (v1)';
  * Narrow, additive permission-request exception. It is delivered by the
  * reviewed generator and the normal backed-up update transaction; the
  * permissions CLI never edits prompts or markdown. The heading is a managed
- * marker: one exact fragment at the end is an idempotent no-op, and any
- * conflicting or duplicate managed heading fails preflight.
+ * marker: one exact fragment at the end is an idempotent no-op, one conflicting
+ * section is replaced by the generated fragment, and a duplicate managed
+ * heading fails preflight.
  */
 export const PERMISSION_REQUEST_FRAGMENT = `${PERMISSION_REQUEST_HEADING}
 
@@ -342,7 +361,7 @@ export function withPermissionRequestPrompt(prompt: string): string {
     const index = prompt.search(/^## Kiki managed permission requests \(v1\)$/m);
     const tail = prompt.slice(index);
     if (tail.replace(/\r\n/g, '\n').trimEnd() === PERMISSION_REQUEST_FRAGMENT.trimEnd()) return prompt;
-    throw new Error('Conflicting managed permission request section; refusing to overwrite prompt text.');
+    return replaceManagedSection(prompt, PERMISSION_REQUEST_HEADING, fragment, eol);
   }
   throw new Error('Duplicate managed permission request sections; refusing to overwrite prompt text.');
 }

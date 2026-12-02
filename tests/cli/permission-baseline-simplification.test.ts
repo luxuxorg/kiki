@@ -118,12 +118,12 @@ describe('lean global permission baseline', () => {
   const CONSENT = 'Behavioral rule: Do not circumvent publishing/Deploy-route approval via scripts, wrappers, alternate tools, APIs, or delegation. Request approval for the intended publishing operation. If approval is rejected, do not retry or work around it; report PERMISSION_BLOCKED: <command> and stop.';
   const TOOL_LINES: Record<string, string> = {
     orchestrator: 'Verhaltensregel: Kein Web, kein MCP, kein Code Mode; Delegation nur an die sieben Kiki-Rollen.',
-    brainstormer: 'Verhaltensregel: Web-Recherche ist erlaubt; kein MCP, keine Delegation, kein Code Mode.',
-    planner: 'Verhaltensregel: Web-Recherche ist erlaubt; kein MCP, keine Delegation, kein Code Mode.',
-    implementer: 'Verhaltensregel: Kein Web, kein MCP, keine Delegation, kein Code Mode.',
-    guiDesigner: 'Verhaltensregel: Kein Web, kein MCP, keine Delegation, kein Code Mode.',
-    reviewer: 'Verhaltensregel: Kein Web, kein MCP, keine Delegation, kein Code Mode.',
-    escalation: 'Verhaltensregel: Kein Web, kein MCP, keine Delegation, kein Code Mode.',
+    brainstormer: 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.',
+    planner: 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.',
+    implementer: 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.',
+    guiDesigner: 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.',
+    reviewer: 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.',
+    escalation: 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.',
     historian: 'Verhaltensregel: Kein Web, kein MCP, keine Delegation, kein Code Mode.',
   };
 
@@ -169,21 +169,77 @@ Do not circumvent publishing-route approval via scripts, wrappers, alternate too
     expect(crlfOnce).toContain('\r\n');
     expect(crlfOnce).toContain(WORKTREE_SENTENCE);
     expect(crlfOnce).toContain(TOOL_LINES.reviewer);
+    expect(crlfOnce).not.toContain('\r\r\n');
     expect(crlfOnce).not.toMatch(/[^\r]\n/);
     expect(withBaselineBehaviorPrompt(crlfOnce, 'kiki-reviewer')).toBe(crlfOnce);
   });
 
-  it('withBaselineBehaviorPrompt adds missing consent and refuses conflicting headings', () => {
+  it('withBaselineBehaviorPrompt adds missing consent and refuses duplicate headings', () => {
     const bare = 'Custom body only.\n';
     const added = withBaselineBehaviorPrompt(bare, 'kiki-historian');
     expect(added).toContain(WORKTREE_SENTENCE);
     expect(added).toContain(CONSENT);
     expect(added.split(CONSENT).length - 1).toBe(1);
 
-    const conflicting = `${bare}\n${BEHAVIOR_HEADING}\n\nDifferent managed content.\n`;
-    expect(() => withBaselineBehaviorPrompt(conflicting, 'kiki-historian')).toThrow(/managed|conflict|duplicate/i);
     const duplicate = `${bare}\n${BEHAVIOR_HEADING}\n\n${WORKTREE_SENTENCE}\n\n${TOOL_LINES.historian}\n\n${BEHAVIOR_HEADING}\n`;
     expect(() => withBaselineBehaviorPrompt(duplicate, 'kiki-historian')).toThrow(/managed|conflict|duplicate/i);
+  });
+
+  it('withBaselineBehaviorPrompt replaces one conflicting section and preserves the surrounding prompt', () => {
+    const custom = `# Custom head\n\nCustom body.\n\n${BEHAVIOR_HEADING}\n\nOld managed content.\n\n## Custom tail\n\nKeep this tail.\n`;
+    const replaced = withBaselineBehaviorPrompt(custom, 'kiki-historian');
+    expect(replaced).toContain('# Custom head');
+    expect(replaced).toContain('Custom body.');
+    expect(replaced).toContain('## Custom tail');
+    expect(replaced).toContain('Keep this tail.');
+    expect(replaced).not.toContain('Old managed content.');
+    expect(replaced.split(BEHAVIOR_HEADING).length - 1).toBe(1);
+    expect(replaced).toContain(WORKTREE_SENTENCE);
+    expect(replaced).toContain(TOOL_LINES.historian);
+    expect(withBaselineBehaviorPrompt(replaced, 'kiki-historian')).toBe(replaced);
+  });
+
+  it('withBaselineBehaviorPrompt replaces a conflicting CRLF section without mixing line endings', () => {
+    const custom = `# Custom\r\n\r\n${BEHAVIOR_HEADING}\r\n\r\nOld managed content.\r\n`;
+    const replaced = withBaselineBehaviorPrompt(custom, 'kiki-reviewer');
+    expect(replaced).not.toContain('Old managed content.');
+    expect(replaced).toContain(`\r\n${TOOL_LINES.reviewer}`);
+    expect(replaced).not.toContain('\r\r\n');
+    expect(replaced).not.toMatch(/[^\r]\n/);
+    expect(withBaselineBehaviorPrompt(replaced, 'kiki-reviewer')).toBe(replaced);
+  });
+
+  it('withBaselineBehaviorPrompt keeps CRLF replacement byte-stable with existing consent', () => {
+    const custom = `# Custom\r\n\r\n${CONSENT}\r\n\r\n${BEHAVIOR_HEADING}\r\n\r\nOld managed content.\r\n`;
+    const replaced = withBaselineBehaviorPrompt(custom, 'kiki-reviewer');
+    expect(replaced).not.toContain('Old managed content.');
+    expect(replaced).toContain(`\r\n${TOOL_LINES.reviewer}`);
+    expect(replaced).toContain(CONSENT);
+    expect(replaced.split(CONSENT).length - 1).toBe(1);
+    expect(replaced.endsWith('\r\n')).toBe(true);
+    expect(replaced).not.toContain('\r\r\n');
+    expect(replaced).not.toMatch(/[^\r]\n/);
+    expect(withBaselineBehaviorPrompt(replaced, 'kiki-reviewer')).toBe(replaced);
+  });
+
+  it('withBaselineBehaviorPrompt adds consent when replacing an old block that has none', () => {
+    const custom = `# Custom\n\n${BEHAVIOR_HEADING}\n\nOld managed content.\n`;
+    const replaced = withBaselineBehaviorPrompt(custom, 'kiki-reviewer');
+    expect(replaced).toContain(CONSENT);
+    expect(replaced.split(CONSENT).length - 1).toBe(1);
+    expect(replaced).not.toContain('Old managed content.');
+    expect(replaced.split(BEHAVIOR_HEADING).length - 1).toBe(1);
+  });
+
+  it('withBaselineBehaviorPrompt migrates legacy consent and replaces an old block together', () => {
+    const legacyConsent = 'Do not circumvent publishing-route approval via scripts, wrappers, alternate tools, APIs, or delegation. Request approval for the intended publishing operation. If approval is rejected, do not retry or work around it; report PERMISSION_BLOCKED: <command> and stop.';
+    const custom = `# Custom\n\n${legacyConsent}\n\n${BEHAVIOR_HEADING}\n\nOld managed content.\n`;
+    const replaced = withBaselineBehaviorPrompt(custom, 'kiki-reviewer');
+    expect(replaced).toContain(CONSENT);
+    expect(replaced.split(CONSENT).length - 1).toBe(1);
+    expect(replaced).not.toContain(legacyConsent);
+    expect(replaced).not.toContain('Old managed content.');
+    expect(replaced.split(BEHAVIOR_HEADING).length - 1).toBe(1);
   });
 
   it('preserves configured path substitutions without adding decisions/knowledge grants', () => {

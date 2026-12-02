@@ -77,16 +77,21 @@ export declare function generateGlobalPermissions(): PermissionRule[];
 export declare function generateSecretPolicies(): PermissionRule[];
 /**
  * One small idempotent managed behavior section plus a targeted exact
- * old-consent replacement. Existing custom prompt bytes are preserved; a
- * conflicting or duplicate managed heading stops instead of overwriting.
+ * old-consent replacement. Surrounding custom prompt text is preserved;
+ * blank-line runs around a replaced section are normalized. One
+ * conflicting managed section is replaced by the generated section; a
+ * duplicate managed heading stops instead of guessing. The section is settled
+ * before consent insertion so the inserted consent cannot fall inside the
+ * replaced slice.
  */
 export declare function withBaselineBehaviorPrompt(prompt: string, agent: string): string;
 /**
  * Narrow, additive permission-request exception. It is delivered by the
  * reviewed generator and the normal backed-up update transaction; the
  * permissions CLI never edits prompts or markdown. The heading is a managed
- * marker: one exact fragment at the end is an idempotent no-op, and any
- * conflicting or duplicate managed heading fails preflight.
+ * marker: one exact fragment at the end is an idempotent no-op, one conflicting
+ * section is replaced by the generated fragment, and a duplicate managed
+ * heading fails preflight.
  */
 export declare const PERMISSION_REQUEST_FRAGMENT = "## Kiki managed permission requests (v1)\n\nThis narrow exception limits older \u201Cdo not run commands\u201D and \u201Cdo not change permissions\u201D wording only for requesting additional file or directory rights for your own role; it grants no general command rights. Use only the canonical native-ask CLI `kiki permissions add <literal-resource> --agent <your-role> --action read|edit --apply`, within the project scope the validator permits; a human must approve the native permission ask. Never self-authorize, edit global policy, edit raw config, or use wrappers, alternate tools, scripts or delegation to obtain rights. A rejected ask or `PERMISSION_BLOCKED` stops immediately: do not retry or work around it.";
 export declare function withPermissionRequestPrompt(prompt: string): string;

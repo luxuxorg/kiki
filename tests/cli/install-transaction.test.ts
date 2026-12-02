@@ -401,7 +401,31 @@ Existing body only.
     expect(body.split(HEADING).length - 1).toBe(1);
   });
 
-  it('conflicting_or_duplicate_heading_no_writes', () => {
+  it('conflicting_permission_request_section_is_replaced', () => {
+    installGlobalFiles(global);
+    const reviewer = agentMarkdown(global, 'kiki-reviewer');
+    writeFileSync(reviewer, `---
+description: custom
+mode: subagent
+---
+# Existing
+
+KEEP CUSTOM BODY
+
+${HEADING}
+
+Different managed content.
+`);
+    installGlobalFiles(global, true);
+    const text = readFileSync(reviewer, 'utf8');
+    expect(text).toContain('# Existing');
+    expect(text).toContain('KEEP CUSTOM BODY');
+    expect(text).not.toContain('Different managed content.');
+    expect(text).toContain(PERMISSION_REQUEST_FRAGMENT);
+    expect(text.split(HEADING).length - 1).toBe(1);
+  });
+
+  it('duplicate_permission_request_heading_no_writes', () => {
     installGlobalFiles(global);
     const reviewer = agentMarkdown(global, 'kiki-reviewer');
     writeFileSync(reviewer, `---
@@ -412,7 +436,11 @@ mode: subagent
 
 ${HEADING}
 
-Different managed content.
+First.
+
+${HEADING}
+
+Second.
 `);
     const before = snapshot([
       ...AGENTS.map(name => agentMarkdown(global, name)),
@@ -429,7 +457,7 @@ Different managed content.
     const reviewer = agentMarkdown(global, 'kiki-reviewer');
     const legacyConsent = 'Do not circumvent publishing-route approval via scripts, wrappers, alternate tools, APIs, or delegation. Request approval for the intended publishing operation. If approval is rejected, do not retry or work around it; report PERMISSION_BLOCKED: <command> and stop.';
     const consent = 'Behavioral rule: Do not circumvent publishing/Deploy-route approval via scripts, wrappers, alternate tools, APIs, or delegation. Request approval for the intended publishing operation. If approval is rejected, do not retry or work around it; report PERMISSION_BLOCKED: <command> and stop.';
-    const toolLine = 'Verhaltensregel: Kein Web, kein MCP, keine Delegation, kein Code Mode.';
+    const toolLine = 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.';
     writeFileSync(reviewer, `---
 description: custom reviewer
 mode: subagent
@@ -478,12 +506,36 @@ ${legacyConsent}
     // The inserted prompt text follows the body's existing CRLF convention; the
     // renderer's frontmatter separators keep their established LF form.
     expect(text).toContain('\r\nDie Regeln aus Main gelten auch im Worktree.');
-    expect(text).toContain('\r\nVerhaltensregel: Kein Web, kein MCP, keine Delegation, kein Code Mode.');
+    expect(text).toContain('\r\nVerhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.');
     expect(text).not.toContain('Do not circumvent publishing-route approval');
     expect(text.split('Behavioral rule: Do not circumvent publishing/Deploy-route approval').length - 1).toBe(1);
   });
 
-  it('conflicting_or_duplicate_behavior_heading_no_writes', () => {
+  it('conflicting_behavior_section_is_replaced', () => {
+    installGlobalFiles(global);
+    const reviewer = agentMarkdown(global, 'kiki-reviewer');
+    const consent = 'Behavioral rule: Do not circumvent publishing/Deploy-route approval via scripts, wrappers, alternate tools, APIs, or delegation. Request approval for the intended publishing operation. If approval is rejected, do not retry or work around it; report PERMISSION_BLOCKED: <command> and stop.';
+    writeFileSync(reviewer, `---
+description: custom
+mode: subagent
+---
+# Existing
+
+## Kiki baseline behavior (v1)
+
+Conflicting content.
+`);
+    installGlobalFiles(global, true);
+    const text = readFileSync(reviewer, 'utf8');
+    expect(text).toContain('# Existing');
+    expect(text).not.toContain('Conflicting content.');
+    expect(text).toContain('Die Regeln aus Main gelten auch im Worktree.');
+    expect(text).toContain('Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.');
+    expect(text.split('## Kiki baseline behavior (v1)').length - 1).toBe(1);
+    expect(text.split(consent).length - 1).toBe(1);
+  });
+
+  it('duplicate_behavior_heading_no_writes', () => {
     installGlobalFiles(global);
     const reviewer = agentMarkdown(global, 'kiki-reviewer');
     writeFileSync(reviewer, `---
@@ -494,7 +546,11 @@ mode: subagent
 
 ## Kiki baseline behavior (v1)
 
-Conflicting content.
+First.
+
+## Kiki baseline behavior (v1)
+
+Second.
 `);
     const before = snapshot([
       ...AGENTS.map(name => agentMarkdown(global, name)),

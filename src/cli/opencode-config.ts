@@ -543,9 +543,10 @@ interface PlannedPrompt {
  * printed, only the file path and status; a TTY shows the diff and asks. Files
  * are revalidated against the reviewed target snapshots after the decisions and
  * any existence/byte/mode drift aborts before the caller backs up or writes.
- * Installed bytes are always validated with both managed helpers first, so
- * malformed/duplicate/conflicting sections still fail closed even when the
- * caller would overwrite the body.
+ * Installed bytes are validated with both managed helpers first, so malformed or
+ * duplicate sections still fail closed even when the caller would overwrite the
+ * body; a single conflicting managed section is reconciled to the current
+ * generated section by those helpers.
  */
 export function refreshInstalledAgentPrompts(
   agents: readonly InstalledPromptInput[],

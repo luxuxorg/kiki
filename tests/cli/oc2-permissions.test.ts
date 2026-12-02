@@ -380,10 +380,11 @@ describe('ordered native permission translation', () => {
       // role-specific behavioral boundary instead.
       const body = bodyOf(roleGenerators[role](DEFAULT_CONFIG));
       expect(body, role).toContain('Verhaltensregel:');
-      if (role === 'brainstormer' || role === 'planner') {
-        expect(body, role).toContain('Web-Recherche ist erlaubt');
-      } else {
+      if (role === 'orchestrator' || role === 'historian') {
         expect(body, role).toMatch(/Kein Web/);
+        expect(body, role).toMatch(/kein MCP/);
+      } else {
+        expect(body, role).toContain('Web-Recherche und MCP sind erlaubt');
       }
     }
   });

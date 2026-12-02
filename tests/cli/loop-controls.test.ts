@@ -4,6 +4,7 @@ import {
   DEFAULT_ALIGNMENT,
   DEFAULT_CONFIG,
   KikiConfig,
+  PERMISSION_REQUEST_FRAGMENT,
   generateOrchestratorTemplate,
   generateBrainstormerTemplate,
   generatePlannerTemplate,
@@ -1430,7 +1431,7 @@ describe('managed permission request prompt fragment', () => {
     }
   });
 
-  it('is idempotent, preserves the original body as an exact prefix, and refuses conflicts', () => {
+  it('is idempotent, preserves the original body as an exact prefix, and replaces one conflicting section', () => {
     const custom = '# Custom\r\n\r\nKeep this exact body.\r\n';
     const once = withPermissionRequestPrompt(custom);
     expect(once.startsWith(custom)).toBe(true);
@@ -1438,8 +1439,33 @@ describe('managed permission request prompt fragment', () => {
     expect(withPermissionRequestPrompt(once)).toBe(once);
 
     const conflicting = `# Custom\n\n${HEADING}\n\nDifferent managed text.\n`;
-    expect(() => withPermissionRequestPrompt(conflicting)).toThrow(/conflict|managed/i);
+    const replaced = withPermissionRequestPrompt(conflicting);
+    expect(replaced).toContain('# Custom');
+    expect(replaced).not.toContain('Different managed text.');
+    expect(replaced.split(HEADING).length - 1).toBe(1);
+    expect(replaced.trimEnd().endsWith(PERMISSION_REQUEST_FRAGMENT.trimEnd())).toBe(true);
+    expect(withPermissionRequestPrompt(replaced)).toBe(replaced);
+
+    const withTail = `# Custom\n\n${HEADING}\n\nDifferent managed text.\n\n## Custom tail\n\nKeep me.\n`;
+    const tailReplaced = withPermissionRequestPrompt(withTail);
+    expect(tailReplaced).toContain('## Custom tail');
+    expect(tailReplaced).toContain('Keep me.');
+    expect(tailReplaced).not.toContain('Different managed text.');
+    expect(tailReplaced).toContain(PERMISSION_REQUEST_FRAGMENT);
+
     const duplicate = `# Custom\n\n${HEADING}\n\nOriginal.\n\n${HEADING}\n\nDuplicate.\n`;
     expect(() => withPermissionRequestPrompt(duplicate)).toThrow(/duplicate|conflict|managed/i);
+  });
+
+  it('replaces a conflicting CRLF permission section without mixing line endings', () => {
+    const custom = `# Custom\r\n\r\n${HEADING}\r\n\r\nDifferent managed text.\r\n`;
+    const crlfFragment = PERMISSION_REQUEST_FRAGMENT.split('\n').join('\r\n');
+    const replaced = withPermissionRequestPrompt(custom);
+    expect(replaced).not.toContain('Different managed text.');
+    expect(replaced).toContain(crlfFragment);
+    expect(replaced).not.toContain('\r\r\n');
+    expect(replaced).not.toMatch(/[^\r]\n/);
+    expect(replaced.endsWith('\r\n')).toBe(true);
+    expect(withPermissionRequestPrompt(replaced)).toBe(replaced);
   });
 });

@@ -22,6 +22,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   in OpenCode project config. Permission preflight, backup, verification and
   rollback are unchanged; no version pins or extra state were added. Existing
   installations receive the refreshed prompts on their next `kiki update`.
+- **Managed prompt sections update in place:** a single installed managed
+  baseline-behavior or permission-request section that differs from the
+  generator is now replaced with the current generated section, preserving the
+  surrounding custom prompt text. Duplicate managed headings still fail closed.
+  This removes the per-change legacy migration requirement for prompt tuning.
+- **Web/MCP role scope:** the six technical roles (brainstormer, planner,
+  implementer, gui-designer, reviewer, escalation) may use web research and MCP;
+  the orchestrator and historian remain without web and MCP. These are
+  prompt-level behavioral rules; no permission rules are added.
 
 ## [3.2.0] — 2026-11-23
 
