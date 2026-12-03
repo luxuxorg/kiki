@@ -235,6 +235,8 @@ describe('ordered native permission translation', () => {
       expect(rules.filter(rule => rule.action === 'edit'), role).toEqual([
         { action: 'edit', resource: '*', effect: 'deny' },
         ...territories.map(resource => ({ action: 'edit', resource, effect: 'allow' })),
+        { action: 'edit', resource: '/tmp/**', effect: 'allow' },
+        { action: 'edit', resource: 'tmp/**', effect: 'allow' },
       ]);
       // The lean consolidation deliberately removes route, read, mirror and
       // secret permission entries; they must not reappear through another path.
@@ -367,14 +369,17 @@ describe('ordered native permission translation', () => {
   });
 
   it('security_alternate_routes_are_mechanically_open', () => {
-    // Route controls are prompt-only by approved design: no generated role
-    // carries execute, web, MCP, skill, subagent or external-directory rules.
+    // Route controls are prompt-only by approved design: the only generated
+    // external-directory rules are the targeted /tmp read/write grants.
     for (const role of Object.keys(roleGenerators)) {
       const rules = rulesForRole(DEFAULT_CONFIG, role);
       expect(rules.some(rule => routeOnlyActions.has(rule.action)), role).toBe(false);
       expect(rules.some(rule => rule.action === '*_*'), role).toBe(false);
       expect(rules.some(rule => rule.action === '*' && rule.effect === 'deny'), role).toBe(false);
-      expect(rules.some(rule => rule.action === 'external_directory'), role).toBe(false);
+      expect(rules.filter(rule => rule.action === 'external_directory'), role).toEqual([
+        { action: 'external_directory', resource: '/tmp/**', effect: 'allow' },
+        { action: 'external_directory', resource: 'tmp/**', effect: 'allow' },
+      ]);
       expect(rules.some(rule => rule.action === 'read'), role).toBe(false);
       // No route-denial claim: the generated behavior prompt carries the
       // role-specific behavioral boundary instead.
@@ -383,6 +388,8 @@ describe('ordered native permission translation', () => {
       if (role === 'orchestrator' || role === 'historian') {
         expect(body, role).toMatch(/Kein Web/);
         expect(body, role).toMatch(/kein MCP/);
+      } else if (role === 'guiDesigner') {
+        expect(body, role).toContain('Web-Recherche, MCP und Code Mode sind erlaubt');
       } else {
         expect(body, role).toContain('Web-Recherche und MCP sind erlaubt');
       }

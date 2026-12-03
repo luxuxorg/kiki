@@ -27,10 +27,11 @@ findings and no exception. Live model migration, provider login and the optional
 rollback drill are user-owned; unreported checks are not claimed. See
 [`docs/migrations/kiki-3-oc2-acceptance.md`](docs/migrations/kiki-3-oc2-acceptance.md).
 
-**Security boundaries:** Kiki's generated agent defaults are a lean 74-entry
-baseline: 59 per-role lines (allow `shell *`; ask `kiki permissions add *` and
-`kiki permissions remove *`; deny `edit *`, then allow only the role's own edit
-territory; a final `git push *` ask), one managed top-level `permissions` entry
+**Security boundaries:** Kiki's generated agent defaults are a lean 106-entry
+baseline: 91 per-role lines (allow `shell *`; ask `kiki permissions add *` and
+`kiki permissions remove *`; deny `edit *`, then allow the role's own edit
+territory plus targeted `/tmp/**` and `tmp/**` edit and external-directory
+grants; a final `git push *` ask), one managed top-level `permissions` entry
 asking for `git push *`, and a managed top-level `policies` block with 14 secret
 read/edit denies. `kiki permissions list|check` need no own rule because they
 run under the allowed shell. The seven secret patterns are denied for both
@@ -322,8 +323,9 @@ claimed.
 publishing violations; redundant grants, grants already covered by an inherited
 or local allow, and grants that a retained restriction would override are
 refused. Re-adding an already-covered grant is refused without writes. The CLI
-intentionally does not expose every validator-supported form: for example,
-`external_directory`/`/tmp` rules remain hand-addable only.
+intentionally does not expose every validator-supported form: project-level
+`external_directory`/`/tmp` additions remain hand-addable only. The global role
+baseline carries its own targeted `/tmp/**` and `tmp/**` grants.
 
 `remove` deletes exactly the entry selected by zero-based `--entry` plus its
 exact action, resource and effect tuple. It can remove a user-handwritten
@@ -356,8 +358,10 @@ local Markdown frontmatter take precedence.
 ### Security boundaries and approvals
 
 Kiki's generated agent defaults (rendered from `src/cli/config.ts`) are a lean
-74-entry baseline: 59 per-role lines, one managed top-level `permissions` entry
-and 14 managed policy statements.
+106-entry baseline: 91 per-role lines, one managed top-level `permissions` entry
+and 14 managed policy statements. The per-role lines include four targeted
+`/tmp` grants (edit and external-directory for `/tmp/**` and `tmp/**`); other
+external-directory access stays prompt-governed/hand-addable.
 
 - **Routine local work is allowed.** Every role starts with `allow shell *`, so
   ordinary local commands run without a prompt. Role prompts still restrict
@@ -399,12 +403,14 @@ and 14 managed policy statements.
 - **Tool and route boundaries are prompt-governed.** The alternate-route
   permission rules are retired. Generated prompts tell the brainstormer,
   planner, implementer, gui-designer, reviewer and escalation that web research
-  and MCP are allowed; the orchestrator's line forbids web, MCP and Code Mode
-  while limiting delegation to the seven Kiki roles; the historian is told no
-  web, no MCP, no delegation and no Code Mode. These are behavioral rules: Web,
-  MCP, delegation, Code Mode and access outside the project are mechanically
-  open at the OpenCode default. The orchestrator's coordination-only limit is
-  likewise prompt-level. No rule here is a containment claim.
+  and MCP are allowed; the gui-designer may also use Code Mode for MCP-only
+  tools such as Penpot. The orchestrator's line forbids web, MCP and Code Mode
+  while limiting delegation to the seven Kiki roles; those restrictions bind
+  only the orchestrator, not dispatched roles, and the historian is told no web,
+  no MCP, no delegation and no Code Mode. These are behavioral rules: Web, MCP,
+  delegation, Code Mode and access outside the project are mechanically open at
+  the OpenCode default. The orchestrator's coordination-only limit is likewise
+  prompt-level. No rule here is a containment claim.
 - **Managed top-level customs are preserved.** Kiki appends its two marked
   fragments after existing user entries in the global `permissions` and
   `policies` arrays, never rewrites or deduplicates user rules, and recognizes

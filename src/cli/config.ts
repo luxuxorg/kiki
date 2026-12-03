@@ -179,12 +179,23 @@ const REVIEW_EDIT_GLOBS = ['.agentic/reviews/*', '.opencode/docs/reviews/*'] as 
 
 const GIT_PUSH_ASK: PermissionRule = { action: 'shell', resource: 'git push *', effect: 'ask' };
 
+// Targeted /tmp access for every role: edit grants cover writes, and the
+// external-directory grants cover reads and writes through file tools outside
+// the project. This is intentionally narrow: no broad external-directory or
+// read-all grants are added.
+const TMP_GRANTS: PermissionRule[] = [
+  allow('edit', '/tmp/**'),
+  allow('edit', 'tmp/**'),
+  allow('external_directory', '/tmp/**'),
+  allow('external_directory', 'tmp/**'),
+];
+
 /**
  * The lean role bracket. Order is part of the contract: routine shell work is
  * allowed, the two permission-mutation asks follow it, the broad edit deny opens
- * the file scope, the role territories grant only that role's workspace, and the
- * per-role push ask is the last line (a top-level ask alone does not bind a role
- * with its own rules).
+ * the file scope, the role territories grant only that role's workspace, the
+ * targeted /tmp grants restore scratch access, and the per-role push ask is the
+ * last line (a top-level ask alone does not bind a role with its own rules).
  */
 function leanRoleRules(territories: readonly string[]): PermissionRule[] {
   return [
@@ -193,6 +204,7 @@ function leanRoleRules(territories: readonly string[]): PermissionRule[] {
     { action: 'shell', resource: 'kiki permissions remove *', effect: 'ask' },
     deny('edit', '*'),
     ...territories.map(resource => allow('edit', resource)),
+    ...TMP_GRANTS,
     { ...GIT_PUSH_ASK },
   ];
 }
@@ -263,6 +275,9 @@ function behaviorToolLine(agent: string): string {
   }
   if (agent === 'kiki-historian') {
     return 'Verhaltensregel: Kein Web, kein MCP, keine Delegation, kein Code Mode.';
+  }
+  if (agent === 'kiki-gui-designer') {
+    return 'Verhaltensregel: Web-Recherche, MCP und Code Mode sind erlaubt; keine Delegation.';
   }
   return 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.';
 }
@@ -531,6 +546,7 @@ Present the escalation recommendation to the user before doing anything; nothing
 
 ## Key Rules
 - Always dispatch the correct **kiki subagent** via \`subagent\`.
+- **Role tool scopes are per-agent.** Your no-Web/MCP/Code-Mode rule binds only the orchestrator; it does not propagate to dispatched roles. Each role follows its own prompt; the GUI designer may use MCP and Code Mode (for example Penpot). Check the target role's prompt before treating a capability as unavailable.
 - Every dispatch MUST include the target \`agent\` ID and a 3–5-word \`description\`.
 - Optionally pass \`model\` with the dispatch and \`sessionID\` to continue an existing session.
 - Subagents MUST NOT dispatch other subagents; nested delegation is forbidden (\`experimental.subagent_depth\` is 1).

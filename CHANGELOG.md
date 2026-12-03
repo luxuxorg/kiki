@@ -29,8 +29,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   This removes the per-change legacy migration requirement for prompt tuning.
 - **Web/MCP role scope:** the six technical roles (brainstormer, planner,
   implementer, gui-designer, reviewer, escalation) may use web research and MCP;
-  the orchestrator and historian remain without web and MCP. These are
-  prompt-level behavioral rules; no permission rules are added.
+  the gui-designer may also use Code Mode for MCP-only tools such as Penpot. The
+  orchestrator and historian remain without web, MCP and Code Mode; the
+  orchestrator's restrictions bind only the orchestrator, not dispatched roles.
+  These are prompt-level behavioral rules; no permission rules are added.
+- **`/tmp` access restored for every role:** each generated role now carries
+  targeted `edit /tmp/**`, `edit tmp/**`, `external_directory /tmp/**` and
+  `external_directory tmp/**` allows for read/write scratch work. The current
+  generated baseline is 106 entries (91 per-role lines, one managed top-level
+  push ask, 14 policy statements). Other external-directory access remains
+  hand-addable only.
 
 ## [3.2.0] — 2026-11-23
 

@@ -25,6 +25,14 @@ const bracketHead: Rule[] = [
   rule('shell', 'kiki permissions remove *', 'ask'),
   rule('edit', '*', 'deny'),
 ];
+// Targeted /tmp grants restored for every role: read/write file access plus the
+// external-directory gate. They are not part of the role territory list.
+const tmpGrants: Rule[] = [
+  rule('edit', '/tmp/**', 'allow'),
+  rule('edit', 'tmp/**', 'allow'),
+  rule('external_directory', '/tmp/**', 'allow'),
+  rule('external_directory', 'tmp/**', 'allow'),
+];
 
 // Independently specified territories; production helpers must not be used to
 // derive the expected values or the assertions become tautological.
@@ -42,7 +50,12 @@ const TERRITORIES: Record<string, string[]> = {
 const ROLES = Object.keys(TERRITORIES);
 
 function expectedRole(territories: string[]): Rule[] {
-  return [...bracketHead, ...territories.map(resource => rule('edit', resource, 'allow')), pushAsk];
+  return [
+    ...bracketHead,
+    ...territories.map(resource => rule('edit', resource, 'allow')),
+    ...tmpGrants,
+    pushAsk,
+  ];
 }
 
 describe('lean global permission baseline', () => {
@@ -52,16 +65,18 @@ describe('lean global permission baseline', () => {
     let total = 0;
     for (const role of ROLES) {
       expect(permissions[role], role).toEqual(expectedRole(TERRITORIES[role]));
-      expect(permissions[role].length, role).toBe(TERRITORIES[role].length + bracketHead.length + 1);
+      expect(permissions[role].length, role)
+        .toBe(TERRITORIES[role].length + bracketHead.length + tmpGrants.length + 1);
       total += permissions[role].length;
     }
-    // 59 role entries: 4 shared bracket lines + every role's territories + push.
-    expect(total).toBe(59);
+    // 91 role entries: 4 shared bracket lines + every role's territories + four
+    // targeted /tmp grants + push.
+    expect(total).toBe(91);
   });
 
-  it('emits each role at most nine lines with no duplicate tuple', () => {
+  it('emits each role at most thirteen lines with no duplicate tuple', () => {
     for (const [role, rules] of Object.entries(generateAgentPermissions(DEFAULT_CONFIG))) {
-      expect(rules.length, role).toBeLessThanOrEqual(9);
+      expect(rules.length, role).toBeLessThanOrEqual(13);
       const keys = rules.map(item => `${item.action}\u0000${item.resource}\u0000${item.effect}`);
       expect(new Set(keys).size, role).toBe(keys.length);
     }
@@ -78,18 +93,25 @@ describe('lean global permission baseline', () => {
 
     const permissions = generateAgentPermissions(DEFAULT_CONFIG);
     const roleTotal = Object.values(permissions).reduce((sum, rules) => sum + rules.length, 0);
-    expect(roleTotal + generateGlobalPermissions().length + policies.length).toBe(74);
+    expect(roleTotal + generateGlobalPermissions().length + policies.length).toBe(106);
   });
 
-  it('has no read, route, secret-tail or mirror permission entries', () => {
-    const all = Object.values(generateAgentPermissions(DEFAULT_CONFIG)).flat();
+  it('has no read, route, secret-tail or mirror entries beyond the targeted /tmp grants', () => {
+    const permissions = generateAgentPermissions(DEFAULT_CONFIG);
+    const all = Object.values(permissions).flat();
     expect(all.filter(item => item.action === 'read')).toEqual([]);
-    expect(all.filter(item => ['execute', 'webfetch', 'websearch', 'skill', 'subagent', 'external_directory']
+    expect(all.filter(item => ['execute', 'webfetch', 'websearch', 'skill', 'subagent']
       .includes(item.action))).toEqual([]);
     expect(all.filter(item => item.action.includes('*'))).toEqual([]);
     expect(all.filter(item => SECRET_GLOBS.includes(item.resource))).toEqual([]);
     expect(all.filter(item => item.resource.startsWith('.worktree'))).toEqual([]);
-    expect(all.filter(item => item.resource === 'tmp/**' || item.resource === '/tmp/**')).toEqual([]);
+    expect(all.filter(item => item.action === 'external_directory')).toHaveLength(ROLES.length * 2);
+    for (const role of ROLES) {
+      expect(
+        permissions[role].filter(item => item.resource === 'tmp/**' || item.resource === '/tmp/**'),
+        `${role}: targeted /tmp grants`,
+      ).toEqual(tmpGrants);
+    }
   });
 
   it('covers routine git, list and check through the shell baseline', () => {
@@ -121,7 +143,7 @@ describe('lean global permission baseline', () => {
     brainstormer: 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.',
     planner: 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.',
     implementer: 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.',
-    guiDesigner: 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.',
+    guiDesigner: 'Verhaltensregel: Web-Recherche, MCP und Code Mode sind erlaubt; keine Delegation.',
     reviewer: 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.',
     escalation: 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.',
     historian: 'Verhaltensregel: Kein Web, kein MCP, keine Delegation, kein Code Mode.',
@@ -145,6 +167,8 @@ describe('lean global permission baseline', () => {
     }
     expect(templates.orchestrator).toContain('Delegation nur an die sieben Kiki-Rollen.');
     expect(templates.orchestrator).toContain('Subagents MUST NOT dispatch other subagents; nested delegation is forbidden');
+    expect(templates.orchestrator).toContain('Role tool scopes are per-agent');
+    expect(templates.orchestrator).toContain('GUI designer may use MCP and Code Mode');
   });
 
   it('withBaselineBehaviorPrompt is idempotent, CRLF-safe and minimally migrates consent', () => {

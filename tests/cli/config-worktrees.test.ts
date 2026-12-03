@@ -56,12 +56,24 @@ describe('lean worktree territory behavior', () => {
     }
   });
 
-  it('adds no unrelated grant and keeps every generated agent model-free', () => {
+  it('adds no unrelated grant beyond the targeted /tmp exception and keeps every generated agent model-free', () => {
     for (const name of ROLE_NAMES) {
-      expect(permissions(name).filter(rule => rule.action !== 'shell' && rule.action !== 'edit'), name)
-        .toEqual([]);
+      expect(
+        permissions(name).filter(rule => !['shell', 'edit', 'external_directory'].includes(rule.action)),
+        name,
+      ).toEqual([]);
+      expect(
+        permissions(name).filter(rule => rule.action === 'external_directory'),
+        name,
+      ).toEqual([
+        { action: 'external_directory', resource: '/tmp/**', effect: 'allow' },
+        { action: 'external_directory', resource: 'tmp/**', effect: 'allow' },
+      ]);
       expect(agents[name].settings, name).not.toHaveProperty('model');
-      for (const resource of ['opencode.jsonc', '**/opencode.jsonc', 'agents/**', '/tmp/**', 'tmp/**']) {
+      for (const resource of ['/tmp/**', 'tmp/**']) {
+        expect(edit(name, resource), `${name} ${resource}`).toBe('allow');
+      }
+      for (const resource of ['opencode.jsonc', '**/opencode.jsonc', 'agents/**']) {
         expect(edit(name, resource), `${name} ${resource}`).not.toBe('allow');
       }
     }

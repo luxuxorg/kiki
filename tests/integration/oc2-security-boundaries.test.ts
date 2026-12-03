@@ -987,10 +987,17 @@ describe('OpenCode 2.x security boundaries', () => {
 
   it('security_runtime_routes_are_mechanically_open', async () => {
     const { binary, version } = gate();
-    const routeActions = ['execute', 'webfetch', 'websearch', 'skill', 'subagent', '*_*', 'external_directory'];
+    const routeActions = ['execute', 'webfetch', 'websearch', 'skill', 'subagent', '*_*'];
     for (const role of ROLES) {
       const rules = generatedPermissions(role);
       expect(rules.some(rule => routeActions.includes(rule.action)), `${role}: no route rules`).toBe(false);
+      expect(
+        rules.filter(rule => rule.action === 'external_directory'),
+        `${role}: only targeted /tmp external-directory grants`,
+      ).toEqual([
+        { action: 'external_directory', resource: '/tmp/**', effect: 'allow' },
+        { action: 'external_directory', resource: 'tmp/**', effect: 'allow' },
+      ]);
     }
 
     let webHits = 0;
