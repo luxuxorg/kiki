@@ -1,10 +1,11 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from 'fs';
+import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'path';
 import { homedir } from 'os';
 import { randomUUID } from 'crypto';
 import { applyEdits, findNodeAtLocation, modify, parse as parseJsonc, parseTree } from 'jsonc-parser';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { DEFAULT_CONFIG, generateAgentPermissions, generateAllTemplates, generateGlobalPermissions, generateSecretPolicies, withBaselineBehaviorPrompt, withPermissionRequestPrompt, } from './config.js';
+import { DEFAULT_CONFIG, generateAgentPermissions, generateAllTemplates, generateGlobalPermissions, generateSecretPolicies, withBaselineBehaviorPrompt, withoutRetiredPermissionRequest, } from './config.js';
 import { canonicalPath, pathsOverlap, resolveOC2Roots } from './oc2-paths.js';
 import { classifyPermissionSources, splitSecretTail, } from './permission-consolidation.js';
 import { currentPackageSpec, prepareRegistration } from './oc2-registration.js';
@@ -385,22 +386,23 @@ function renderAgentFile(settings, prompt) {
     return `---\n${frontmatter}\n---\n${prompt}`;
 }
 function withProjectConfigPointer(prompt) {
-    const behavior = prompt.indexOf('## Kiki baseline behavior (v1)');
-    const permission = prompt.indexOf('## Kiki managed permission requests (v1)');
-    // Keep both managed sections intact: insert before the behavior section when
-    // present so the behavior section stays immediately before the permission
-    // tail, and fall back to the permission heading otherwise.
-    const index = behavior >= 0 && (permission < 0 || behavior < permission) ? behavior : permission;
+    const index = prompt.indexOf('## Kiki baseline behavior (v1)');
     if (index < 0)
         return prompt + PROJECT_CONFIG_POINTER;
     const head = prompt.slice(0, index).replace(/\n+$/, '\n\n');
     return `${head}${PROJECT_CONFIG_POINTER.trim()}\n\n${prompt.slice(index)}`;
 }
+function reconcileInstalledPrompt(prompt, name, label, print = console.log) {
+    const migrated = withoutRetiredPermissionRequest(prompt, () => {
+        print(`[manual review] ${escapeTerminalControl(label)}: modified or duplicate legacy permission section kept; the CLI command was retired.`);
+    });
+    return withBaselineBehaviorPrompt(migrated, name);
+}
 export function nativeAgentContent(name, existingText) {
     const baseline = baselineAgents()[name];
     if (existingText !== undefined) {
         const existing = parseAgent(existingText, name);
-        return renderAgentFile(stripNativeFields(existing.settings), withBaselineBehaviorPrompt(withPermissionRequestPrompt(existing.prompt), name));
+        return renderAgentFile(stripNativeFields(existing.settings), reconcileInstalledPrompt(existing.prompt, name, name));
     }
     return renderAgentFile(stripNativeFields(baseline.settings), generatedNativePrompt(name, baseline.prompt));
 }
@@ -412,7 +414,7 @@ function stripNativeFields(settings) {
     return result;
 }
 function generatedNativePrompt(name, baselinePrompt) {
-    return withBaselineBehaviorPrompt(withPermissionRequestPrompt(withProjectConfigPointer(baselinePrompt)), name);
+    return withBaselineBehaviorPrompt(withProjectConfigPointer(baselinePrompt), name);
 }
 function readPromptLine() {
     const buffer = Buffer.alloc(1);
@@ -481,7 +483,7 @@ export function refreshInstalledAgentPrompts(agents, options = {}) {
         const currentBody = parsed.prompt;
         const settings = stripNativeFields(parsed.settings);
         const targetBody = generatedNativePrompt(agent.name, baseline.prompt);
-        const reconciled = withBaselineBehaviorPrompt(withPermissionRequestPrompt(currentBody), agent.name);
+        const reconciled = reconcileInstalledPrompt(currentBody, agent.name, agent.file ?? agent.name, print);
         const unchanged = currentBody === targetBody;
         return {
             agent,
@@ -597,33 +599,6 @@ function restoreFiles(snapshots) {
         }
     }
     return failures;
-}
-/** Focused transaction interfaces for the scoped project permission writer. */
-export function backupConfigFiles(files, directory) {
-    return backup(files, directory);
-}
-export function snapshotConfigFiles(files) {
-    return snapshotFiles(files);
-}
-export function restoreConfigFiles(snapshots) {
-    return restoreFiles(snapshots);
-}
-export function writeConfigAtomic(file, content) {
-    writeAtomic(file, content);
-}
-/** Write (or remove, with undefined) one agent's permission field, preserving JSONC. */
-export function patchAgentPermissions(file, agent, rules) {
-    readSettings(file); // Validate before modifying.
-    const before = existsSync(file) ? readFileSync(file, 'utf8') : '{\n  "$schema": "https://opencode.ai/config.json"\n}\n';
-    const text = patchValue(before, ['agents', agent, 'permissions'], rules);
-    if (!existsSync(file) || text !== before)
-        writeAtomic(file, text);
-}
-export function duplicateAgentConfigKeys(file) {
-    return duplicateConfigKeys(file);
-}
-export function permissionArrayHasComments(file, agent) {
-    return hasInnerArrayComments(file, agent);
 }
 function duplicateConfigKeys(file) {
     const tree = parseTree(readFileSync(file, 'utf8'));
@@ -810,9 +785,11 @@ function inspectManagedBlock(inner, kind, expected, file) {
     }
     const exact = parsed.length === expected.length
         && parsed.every((rule, index) => sameManagedRule(rule, expected[index]));
-    if (!exact)
+    const legacy = kind === 'permissions' && parsed.length === 1
+        && sameManagedRule(parsed[0], { action: 'shell', resource: 'git push *', effect: 'ask' });
+    if (!exact && !legacy)
         throw managedDrift(kind, file, expected, parsed);
-    return { present: true, beginStart: begin[0].start, endEnd: end[0].end };
+    return { present: true, exact, beginStart: begin[0].start, endEnd: end[0].end };
 }
 function managedRuleText(rule) {
     return `{ "action": ${JSON.stringify(rule.action)}, "resource": ${JSON.stringify(rule.resource)}, "effect": ${JSON.stringify(rule.effect)} }`;
@@ -889,7 +866,11 @@ function planManagedArray(text, kind, file) {
         if (!followingElement) {
             // Already the final block: byte-stable no-op, even if the generated
             // whitespace differs from the canonical form.
-            return text;
+            if (inspected.exact)
+                return text;
+            const replacement = managedBlockLines(expected, kind).join('\n').trimStart();
+            nextInner = inner.slice(0, inspected.beginStart) + replacement + after;
+            return `${text.slice(0, start)}${nextInner}${text.slice(end)}`;
         }
         const following = after.match(/^\s*,/);
         if (!following) {
@@ -1018,6 +999,7 @@ export function installGlobalFiles(directory = globalDirectory(), update = false
     }
     const registration = prepareRegistration(directory, currentPackageSpec());
     const canonical = generateAgentPermissions(DEFAULT_CONFIG);
+    const outbound = generateGlobalPermissions();
     const targetFile = configTarget(directory, true);
     const targetSettings = existsSync(targetFile) ? readSettings(targetFile) : {};
     const targetText = existsSync(targetFile) ? readFileSync(targetFile, 'utf8') : '';
@@ -1035,7 +1017,9 @@ export function installGlobalFiles(directory = globalDirectory(), update = false
             report.push(`  [${entry.kind}] ${entry.file}: ${entry.rule.action} ${entry.rule.resource} ${entry.rule.effect}`);
         }
         const { prefix, tail } = splitSecretTail(canonical[name]);
-        targets[name] = { permissions: [...prefix, ...classification.customs, ...tail] };
+        targets[name] = {
+            permissions: [...prefix.slice(0, -outbound.length), ...classification.customs, ...outbound, ...tail],
+        };
     }
     console.log('Kiki permission plan (verbatim):');
     console.log(report.length ? report.join('\n') : '  (no existing permission rules)');
@@ -1188,14 +1172,47 @@ export function installGlobalFiles(directory = globalDirectory(), update = false
     console.log('Agent models: set them with the /kiki command in OpenCode (or edit agents.<name>.model in opencode.json).');
 }
 /**
- * `kiki init` is metadata-only. Validate every existing global and project
- * config tier so malformed input fails before any metadata write, but never
- * mirror baseline permissions into the project config.
+ * Validate inherited settings and give Git projects a local native worktree
+ * directory without writing agent permissions to their configuration.
  */
 export function initializeProjectAgents(project, config, directory = globalDirectory()) {
     void config;
-    for (const file of [...configFiles(project), ...configFiles(directory, true)])
-        readSettings(file);
+    const settings = discoverConfigTiers(project, directory)
+        .reduce((merged, tier) => mergeSettings(merged, readSettings(tier.file)), {});
+    const gitRoot = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: project, encoding: 'utf8' });
+    if (gitRoot.status !== 0 || canonicalPath(gitRoot.stdout.trim()) !== canonicalPath(project))
+        return;
+    const configured = settings.worktree?.directory;
+    if (configured !== undefined && configured !== '.worktrees')
+        return;
+    const writes = [];
+    if (configured === undefined) {
+        const file = configTarget(project);
+        const before = existsSync(file) ? readFileSync(file, 'utf8') : '{\n  "$schema": "https://opencode.ai/config.json"\n}\n';
+        writes.push({ file, text: patchValue(before, ['worktree', 'directory'], '.worktrees') });
+    }
+    const ignored = spawnSync('git', ['check-ignore', '--quiet', '--no-index', '.worktrees/probe'], { cwd: project });
+    if (ignored.status === 1) {
+        const file = join(project, '.gitignore');
+        const before = existsSync(file) ? readFileSync(file, 'utf8') : '';
+        const eol = before.includes('\r\n') ? '\r\n' : '\n';
+        const separator = before && !before.endsWith('\n') ? eol : '';
+        writes.push({ file, text: `${before}${separator}/.worktrees/${eol}` });
+    }
+    else if (ignored.status !== 0) {
+        throw new Error(`Could not check the worktree ignore rule in ${resolve(project)}.`);
+    }
+    const snapshots = snapshotFiles(writes.map(write => write.file));
+    try {
+        for (const { file, text } of writes)
+            writeAtomic(file, text);
+    }
+    catch (error) {
+        const failures = restoreFiles(snapshots);
+        if (failures.length)
+            throw new Error(`Project worktree setup and rollback failed: ${failures.join(', ')}`, { cause: error });
+        throw error;
+    }
 }
 export function resetProject(project) {
     const configs = configFiles(project);

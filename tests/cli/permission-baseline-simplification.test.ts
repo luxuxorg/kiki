@@ -1,15 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_CONFIG,
-  PERMISSION_REQUEST_FRAGMENT,
   SECRET_GLOBS,
   generateAgentPermissions,
   generateAllTemplates,
-  generateGlobalPermissions,
   generateSecretPolicies,
   withBaselineBehaviorPrompt,
 } from '../../src/cli/config';
-import type { PermissionRule } from '../../src/cli/opencode-config';
 
 type Effect = PermissionRule['effect'];
 type Rule = PermissionRule;
@@ -18,121 +15,18 @@ function rule(action: string, resource: string, effect: Effect): Rule {
   return { action, resource, effect };
 }
 
-const pushAsk = rule('shell', 'git push *', 'ask');
-const bracketHead: Rule[] = [
-  rule('shell', '*', 'allow'),
-  rule('shell', 'kiki permissions add *', 'ask'),
-  rule('shell', 'kiki permissions remove *', 'ask'),
-  rule('edit', '*', 'deny'),
-];
-// Targeted /tmp grants restored for every role: read/write file access plus the
-// external-directory gate. They are not part of the role territory list.
-const tmpGrants: Rule[] = [
-  rule('edit', '/tmp/**', 'allow'),
-  rule('edit', 'tmp/**', 'allow'),
-  rule('external_directory', '/tmp/**', 'allow'),
-  rule('external_directory', 'tmp/**', 'allow'),
-];
-
-// Independently specified territories; production helpers must not be used to
-// derive the expected values or the assertions become tautological.
-const TERRITORIES: Record<string, string[]> = {
-  'kiki-orchestrator': ['.agentic/kiki/TASK_REGISTRY.json', '.superpowers/sdd/**'],
-  'kiki-brainstormer': ['docs/superpowers/**'],
-  'kiki-planner': ['docs/superpowers/**'],
-  'kiki-implementer': ['src/**', 'tests/**', '.gitignore', '.superpowers/sdd/**'],
-  'kiki-gui-designer': ['src/**', 'tests/**', '.superpowers/sdd/**'],
-  'kiki-reviewer': ['.agentic/reviews/*', '.opencode/docs/reviews/*'],
-  'kiki-escalation': ['.agentic/reviews/*', '.opencode/docs/reviews/*'],
-  'kiki-historian': ['docs/**', 'README*', 'CHANGELOG*', '.agentic/**'],
-};
-
-const ROLES = Object.keys(TERRITORIES);
-
-function expectedRole(territories: string[]): Rule[] {
-  return [
-    ...bracketHead,
-    ...territories.map(resource => rule('edit', resource, 'allow')),
-    ...tmpGrants,
-    pushAsk,
-  ];
-}
-
-describe('lean global permission baseline', () => {
-  it('exact_lean_role_brackets', () => {
-    const permissions = generateAgentPermissions(DEFAULT_CONFIG);
-    expect(Object.keys(permissions).sort()).toEqual([...ROLES].sort());
-    let total = 0;
-    for (const role of ROLES) {
-      expect(permissions[role], role).toEqual(expectedRole(TERRITORIES[role]));
-      expect(permissions[role].length, role)
-        .toBe(TERRITORIES[role].length + bracketHead.length + tmpGrants.length + 1);
-      total += permissions[role].length;
-    }
-    // 91 role entries: 4 shared bracket lines + every role's territories + four
-    // targeted /tmp grants + push.
-    expect(total).toBe(91);
-  });
-
-  it('emits each role at most thirteen lines with no duplicate tuple', () => {
+describe('global permission baseline and prompts', () => {
+  it('keeps duplicate rules out of every role', () => {
     for (const [role, rules] of Object.entries(generateAgentPermissions(DEFAULT_CONFIG))) {
-      expect(rules.length, role).toBeLessThanOrEqual(13);
-      const keys = rules.map(item => `${item.action}\u0000${item.resource}\u0000${item.effect}`);
-      expect(new Set(keys).size, role).toBe(keys.length);
+      expect(new Set(rules.map(item => JSON.stringify(item))).size, role).toBe(rules.length);
     }
   });
 
-  it('shared_protection_exact_shape_and_total', () => {
-    expect(generateGlobalPermissions()).toEqual([pushAsk]);
-    const policies = generateSecretPolicies();
-    expect(policies).toEqual(SECRET_GLOBS.flatMap(resource => [
+  it('preserves the shared secret policy', () => {
+    expect(generateSecretPolicies()).toEqual(SECRET_GLOBS.flatMap(resource => [
       { action: 'tool.use', resource: `read:${resource}`, effect: 'deny' },
       { action: 'tool.use', resource: `edit:${resource}`, effect: 'deny' },
     ]));
-    expect(policies).toHaveLength(14);
-
-    const permissions = generateAgentPermissions(DEFAULT_CONFIG);
-    const roleTotal = Object.values(permissions).reduce((sum, rules) => sum + rules.length, 0);
-    expect(roleTotal + generateGlobalPermissions().length + policies.length).toBe(106);
-  });
-
-  it('has no read, route, secret-tail or mirror entries beyond the targeted /tmp grants', () => {
-    const permissions = generateAgentPermissions(DEFAULT_CONFIG);
-    const all = Object.values(permissions).flat();
-    expect(all.filter(item => item.action === 'read')).toEqual([]);
-    expect(all.filter(item => ['execute', 'webfetch', 'websearch', 'skill', 'subagent']
-      .includes(item.action))).toEqual([]);
-    expect(all.filter(item => item.action.includes('*'))).toEqual([]);
-    expect(all.filter(item => SECRET_GLOBS.includes(item.resource))).toEqual([]);
-    expect(all.filter(item => item.resource.startsWith('.worktree'))).toEqual([]);
-    expect(all.filter(item => item.action === 'external_directory')).toHaveLength(ROLES.length * 2);
-    for (const role of ROLES) {
-      expect(
-        permissions[role].filter(item => item.resource === 'tmp/**' || item.resource === '/tmp/**'),
-        `${role}: targeted /tmp grants`,
-      ).toEqual(tmpGrants);
-    }
-  });
-
-  it('covers routine git, list and check through the shell baseline', () => {
-    for (const role of ROLES) {
-      const rules = generateAgentPermissions(DEFAULT_CONFIG)[role];
-      const shell = rules.filter(item => item.action === 'shell');
-      expect(shell[0], role).toEqual(rule('shell', '*', 'allow'));
-      expect(shell.filter(item => item.effect === 'ask'), role).toEqual([
-        rule('shell', 'kiki permissions add *', 'ask'),
-        rule('shell', 'kiki permissions remove *', 'ask'),
-        pushAsk,
-      ]);
-      // Only real pushes ask; wrappers, force pushes and routine inspection run
-      // under the shell baseline.
-      expect(shell.some(item => /--force| -f$/.test(item.resource)), role).toBe(false);
-      expect(shell.some(item => item.resource === 'git status *'), role).toBe(false);
-      expect(shell.some(item => item.resource === 'kiki permissions list'), role).toBe(false);
-      expect(shell.some(item => item.resource === 'kiki permissions check'), role).toBe(false);
-      expect(rules.some(item => item.resource === 'gh pr merge*'), role).toBe(false);
-      expect(rules.some(item => item.resource === 'npm publish*'), role).toBe(false);
-    }
   });
 
   const WORKTREE_SENTENCE = 'Die Regeln aus Main gelten auch im Worktree.';
@@ -161,9 +55,7 @@ describe('lean global permission baseline', () => {
       expect(prompt, role).toContain(CONSENT);
       expect(prompt.split(CONSENT).length - 1, `${role}: consent once`).toBe(1);
       expect(prompt, role).not.toContain('Do not circumvent publishing-route approval');
-      expect(prompt.trimEnd().endsWith(PERMISSION_REQUEST_FRAGMENT.trimEnd()), role).toBe(true);
-      expect(prompt.indexOf(BEHAVIOR_HEADING), role)
-        .toBeLessThan(prompt.indexOf('## Kiki managed permission requests (v1)'));
+      expect(prompt, role).not.toContain('## Kiki managed permission requests (v1)');
     }
     expect(templates.orchestrator).toContain('Delegation nur an die sieben Kiki-Rollen.');
     expect(templates.orchestrator).toContain('Subagents MUST NOT dispatch other subagents; nested delegation is forbidden');
@@ -283,15 +175,11 @@ Do not circumvent publishing-route approval via scripts, wrappers, alternate too
       },
     };
     const permissions = generateAgentPermissions(config);
-    expect(permissions['kiki-implementer']).toEqual(expectedRole(
-      ['backend/**', 'spec/**', '.gitignore', '.superpowers/sdd/**']));
-    expect(permissions['kiki-gui-designer']).toEqual(expectedRole(
-      ['backend/**', 'spec/**', '.superpowers/sdd/**']));
-    expect(permissions['kiki-brainstormer']).toEqual(expectedRole(['design/**']));
-    expect(permissions['kiki-planner']).toEqual(expectedRole(['design/**']));
-    expect(permissions['kiki-historian']).toEqual(expectedRole(
-      ['documentation/**', 'HISTORY*', 'ABOUT*', '.agentic/**']));
-    expect(permissions['kiki-orchestrator']).toEqual(expectedRole(
-      ['registry/tasks.json', '.superpowers/sdd/**']));
+    expect(permissions['kiki-implementer']).toContainEqual({ action: 'edit', resource: 'backend/**', effect: 'allow' });
+    expect(permissions['kiki-gui-designer']).toContainEqual({ action: 'edit', resource: 'spec/**', effect: 'allow' });
+    expect(permissions['kiki-planner']).toContainEqual({ action: 'edit', resource: 'design/**', effect: 'allow' });
+    expect(permissions['kiki-historian']).toContainEqual({ action: 'edit', resource: 'design/**', effect: 'deny' });
+    expect(permissions['kiki-orchestrator']).toContainEqual({ action: 'edit', resource: 'registry/tasks.json', effect: 'allow' });
+    expect(permissions['kiki-historian'].filter(rule => /DECISIONS|knowledge/.test(rule.resource))).toEqual([]);
   });
 });

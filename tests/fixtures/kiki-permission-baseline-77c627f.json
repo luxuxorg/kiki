@@ -1,0 +1,473 @@
+{
+  "kiki-orchestrator": [
+    {
+      "action": "shell",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "kiki permissions add *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "kiki permissions remove *",
+      "effect": "ask"
+    },
+    {
+      "action": "edit",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": ".agentic/kiki/TASK_REGISTRY.json",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": ".superpowers/sdd/**",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "/tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "/tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git push *",
+      "effect": "ask"
+    }
+  ],
+  "kiki-brainstormer": [
+    {
+      "action": "shell",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "kiki permissions add *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "kiki permissions remove *",
+      "effect": "ask"
+    },
+    {
+      "action": "edit",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "docs/superpowers/**",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "/tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "/tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git push *",
+      "effect": "ask"
+    }
+  ],
+  "kiki-planner": [
+    {
+      "action": "shell",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "kiki permissions add *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "kiki permissions remove *",
+      "effect": "ask"
+    },
+    {
+      "action": "edit",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "docs/superpowers/**",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "/tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "/tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git push *",
+      "effect": "ask"
+    }
+  ],
+  "kiki-implementer": [
+    {
+      "action": "shell",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "kiki permissions add *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "kiki permissions remove *",
+      "effect": "ask"
+    },
+    {
+      "action": "edit",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "src/**",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "tests/**",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": ".gitignore",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": ".superpowers/sdd/**",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "/tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "/tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git push *",
+      "effect": "ask"
+    }
+  ],
+  "kiki-gui-designer": [
+    {
+      "action": "shell",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "kiki permissions add *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "kiki permissions remove *",
+      "effect": "ask"
+    },
+    {
+      "action": "edit",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "src/**",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "tests/**",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": ".superpowers/sdd/**",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "/tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "/tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git push *",
+      "effect": "ask"
+    }
+  ],
+  "kiki-reviewer": [
+    {
+      "action": "shell",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "kiki permissions add *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "kiki permissions remove *",
+      "effect": "ask"
+    },
+    {
+      "action": "edit",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": ".agentic/reviews/*",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": ".opencode/docs/reviews/*",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "/tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "/tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git push *",
+      "effect": "ask"
+    }
+  ],
+  "kiki-escalation": [
+    {
+      "action": "shell",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "kiki permissions add *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "kiki permissions remove *",
+      "effect": "ask"
+    },
+    {
+      "action": "edit",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": ".agentic/reviews/*",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": ".opencode/docs/reviews/*",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "/tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "/tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git push *",
+      "effect": "ask"
+    }
+  ],
+  "kiki-historian": [
+    {
+      "action": "shell",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "kiki permissions add *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "kiki permissions remove *",
+      "effect": "ask"
+    },
+    {
+      "action": "edit",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "docs/**",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "README*",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "CHANGELOG*",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": ".agentic/**",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "/tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "/tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git push *",
+      "effect": "ask"
+    }
+  ]
+}

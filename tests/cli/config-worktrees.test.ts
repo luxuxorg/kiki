@@ -1,3 +1,4 @@
+import { generateGlobalPermissions } from '../../src/cli/config';
 import { describe, expect, it } from 'vitest';
 import { baselineAgents, type PermissionRule } from '../../src/cli/opencode-config';
 
@@ -13,18 +14,6 @@ function edit(name: string, resource: string): PermissionRule['effect'] | undefi
 }
 
 describe('lean worktree territory behavior', () => {
-  it('relies on cwd resolution and adds no worktree mirror rules', () => {
-    // The measured probe (`oc2-baseline-worktree.test.ts`) shows the role
-    // territory applies when the session runs inside a worktree, so the lean
-    // emission carries no mirrored `.worktree/**`/`.worktrees/**` rules and no
-    // blanket fallback grant.
-    for (const name of ROLE_NAMES) {
-      for (const rule of permissions(name)) {
-        expect(rule.resource.startsWith('.worktree'), `${name} ${rule.resource}`).not.toBe(true);
-      }
-    }
-  });
-
   it('does not add the conditional .worktrees/** fallback when the probe passed', () => {
     for (const name of ROLE_NAMES) {
       expect(edit(name, '.worktrees/**'), `${name} fallback`).toBeUndefined();
@@ -47,11 +36,11 @@ describe('lean worktree territory behavior', () => {
       expect(edit('kiki-gui-designer', resource), resource).toBe('allow');
     }
     for (const name of ['kiki-reviewer', 'kiki-escalation']) {
-      for (const resource of ['.agentic/reviews/*', '.opencode/docs/reviews/*']) {
+      for (const resource of ['.agentic/reviews/**']) {
         expect(edit(name, resource), `${name} ${resource}`).toBe('allow');
       }
     }
-    for (const resource of ['docs/**', 'README*', 'CHANGELOG*', '.agentic/**']) {
+    for (const resource of ['docs/**', 'README*', 'CHANGELOG*']) {
       expect(edit('kiki-historian', resource), resource).toBe('allow');
     }
   });
@@ -59,18 +48,17 @@ describe('lean worktree territory behavior', () => {
   it('adds no unrelated grant beyond the targeted /tmp exception and keeps every generated agent model-free', () => {
     for (const name of ROLE_NAMES) {
       expect(
-        permissions(name).filter(rule => !['shell', 'edit', 'external_directory'].includes(rule.action)),
+        permissions(name).filter(rule => !['shell', 'edit', 'read', 'external_directory'].includes(rule.action)),
         name,
       ).toEqual([]);
       expect(
         permissions(name).filter(rule => rule.action === 'external_directory'),
         name,
       ).toEqual([
-        { action: 'external_directory', resource: '/tmp/**', effect: 'allow' },
-        { action: 'external_directory', resource: 'tmp/**', effect: 'allow' },
+        { action: 'external_directory', resource: '/tmp/opencode/**', effect: 'allow' },
       ]);
       expect(agents[name].settings, name).not.toHaveProperty('model');
-      for (const resource of ['/tmp/**', 'tmp/**']) {
+      for (const resource of ['/tmp/opencode/**']) {
         expect(edit(name, resource), `${name} ${resource}`).toBe('allow');
       }
       for (const resource of ['opencode.jsonc', '**/opencode.jsonc', 'agents/**']) {
@@ -84,9 +72,7 @@ describe('lean worktree territory behavior', () => {
       const shell = permissions(name).filter(rule => rule.action === 'shell');
       expect(shell, name).toEqual([
         { action: 'shell', resource: '*', effect: 'allow' },
-        { action: 'shell', resource: 'kiki permissions add *', effect: 'ask' },
-        { action: 'shell', resource: 'kiki permissions remove *', effect: 'ask' },
-        { action: 'shell', resource: 'git push *', effect: 'ask' },
+        ...generateGlobalPermissions(),
       ]);
     }
   });

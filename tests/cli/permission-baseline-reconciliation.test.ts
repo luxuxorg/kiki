@@ -132,7 +132,8 @@ function mixedRules(agent: string): PermissionRule[] {
 function expectedTarget(agent: string): PermissionRule[] {
   const canonical = generateAgentPermissions(DEFAULT_CONFIG)[agent];
   const { prefix, tail } = splitSecretTail(canonical);
-  return [...prefix, customAllow, customAsk, customDeny, ...tail];
+  const outboundIndex = prefix.findIndex(rule => rule.action === 'shell' && rule.resource === 'git push *');
+  return [...prefix.slice(0, outboundIndex), customAllow, customAsk, customDeny, ...prefix.slice(outboundIndex), ...tail];
 }
 
 describe('permission baseline reconciliation', () => {
@@ -172,8 +173,7 @@ describe('permission baseline reconciliation', () => {
     for (const rule of canonical) {
       expect(rules.filter(candidate => keyOf(candidate) === keyOf(rule)), keyOf(rule)).toHaveLength(1);
     }
-    expect(rules.slice(0, canonical.length)).toEqual(canonical);
-    expect(rules.slice(canonical.length)).toEqual([customAllow, customAsk, customDeny]);
+    expect(rules).toEqual(expectedTarget(agent));
   });
 
   it('current_retired_defaults_disappear_in_custom_mixed_arrays', () => {
@@ -207,8 +207,7 @@ describe('permission baseline reconciliation', () => {
       const canonical = generateAgentPermissions(DEFAULT_CONFIG)[agent];
       const canonicalKeys = new Set(canonical.map(keyOf));
       const rules = rulesOf(global, agent);
-      expect(rules.slice(0, canonical.length), agent).toEqual(canonical);
-      expect(rules.slice(canonical.length), agent).toEqual([customAllow, customAsk, customDeny]);
+      expect(rules, agent).toEqual(expectedTarget(agent));
       for (const sequence of HISTORICAL_GENERATED_SEQUENCES[agent]) {
         for (const historical of sequence) {
           if (canonicalKeys.has(keyOf(historical))) continue;
@@ -254,7 +253,8 @@ describe('permission baseline reconciliation', () => {
     const expected = (() => {
       const canonical = generateAgentPermissions(DEFAULT_CONFIG)[agent];
       const { prefix, tail } = splitSecretTail(canonical);
-      return [...prefix, customAllow, customAsk, customDeny, ...tail];
+      const outboundIndex = prefix.findIndex(rule => rule.action === 'shell' && rule.resource === 'git push *');
+      return [...prefix.slice(0, outboundIndex), customAllow, customAsk, customDeny, ...prefix.slice(outboundIndex), ...tail];
     })();
     expect(rulesOf(global, agent)).toEqual(expected);
     expect(readConfig(configFile(global, 'opencode.json')).agents[agent]?.permissions).toBeUndefined();

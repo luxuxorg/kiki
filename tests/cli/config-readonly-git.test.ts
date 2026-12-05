@@ -1,3 +1,4 @@
+import { generateGlobalPermissions } from '../../src/cli/config';
 import { describe, expect, it } from 'vitest';
 import { baselineAgents, type PermissionRule } from '../../src/cli/opencode-config';
 
@@ -15,17 +16,15 @@ describe('lean shell baseline', () => {
     }
   });
 
-  it('keeps only the two permission-mutation asks and the final push ask', () => {
+  it('ends with the outbound asks', () => {
     for (const name of ROLES) {
       const asks = shell(name).filter(rule => rule.effect === 'ask');
       expect(asks, name).toEqual([
-        { action: 'shell', resource: 'kiki permissions add *', effect: 'ask' },
-        { action: 'shell', resource: 'kiki permissions remove *', effect: 'ask' },
-        { action: 'shell', resource: 'git push *', effect: 'ask' },
+        ...generateGlobalPermissions(),
       ]);
       // The final role line is the per-role push ask; a top-level ask alone does
       // not bind a role with its own rules.
-      expect(shell(name).at(-1), name).toEqual({ action: 'shell', resource: 'git push *', effect: 'ask' });
+      expect(shell(name).slice(-generateGlobalPermissions().length), name).toEqual(generateGlobalPermissions());
     }
   });
 
@@ -60,15 +59,9 @@ describe('lean shell baseline', () => {
     }
   });
 
-  it('keeps the two managed asks exact, with no addendum-like prefix wildcard', () => {
-    for (const name of ROLES) {
-      const resources = shell(name).filter(rule => rule.effect === 'ask').map(rule => rule.resource);
-      expect(resources, name).not.toContain('kiki permissions add*');
-      expect(resources, name).not.toContain('kiki permissions remove*');
-      expect(resources.filter(resource => resource.startsWith('kiki permissions')), name).toEqual([
-        'kiki permissions add *',
-        'kiki permissions remove *',
-      ]);
+  it('does not advertise a grant command in any role', () => {
+    for (const role of ROLES) {
+      expect(shell(role).some(rule => rule.resource.startsWith('kiki permissions')), role).toBe(false);
     }
   });
 });

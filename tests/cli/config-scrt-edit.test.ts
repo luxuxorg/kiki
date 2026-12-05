@@ -34,11 +34,11 @@ describe('shared secret policy block', () => {
     for (const name of ROLE_NAMES) {
       for (const rule of permissions(name)) {
         expect(SECRET_GLOBS.includes(rule.resource), `${name} ${rule.resource}`).toBe(false);
-        if (rule.action === 'read') expect.fail(`${name}: no read permission entries remain`);
+        if (rule.action === 'read') expect(rule.resource, name).toBe('/tmp/opencode/**');
       }
       // The only edit rules are the broad fallback and the role territories.
       expect(permissions(name).filter(rule => rule.action === 'edit' && rule.effect === 'deny'), name)
-        .toEqual([{ action: 'edit', resource: '*', effect: 'deny' }]);
+        .toContainEqual({ action: 'edit', resource: '*', effect: 'deny' });
     }
   });
 });

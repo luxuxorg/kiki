@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import {
   existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
@@ -31,8 +32,8 @@ vi.mock('fs', async (importOriginal) => {
   };
 });
 
-const { installGlobalFiles, parseAgent, readOpenCodeSettings } = await import('../../src/cli/opencode-config');
-const { generateAgentPermissions, PERMISSION_REQUEST_FRAGMENT } = await import('../../src/cli/config');
+const { initializeProjectAgents, installGlobalFiles, parseAgent, readOpenCodeSettings } = await import('../../src/cli/opencode-config');
+const { DEFAULT_CONFIG, generateAgentPermissions, generateGlobalPermissions, PERMISSION_REQUEST_FRAGMENT } = await import('../../src/cli/config');
 const { HISTORICAL_GENERATED_SEQUENCES } = await import('../../src/cli/permission-consolidation');
 import type { PermissionRule } from '../../src/cli/opencode-config';
 
@@ -110,6 +111,23 @@ describe('global install/update transaction', () => {
       .toContainEqual(customAllow);
   });
 
+  it('rolls back project worktree configuration when writing the ignore rule fails', () => {
+    const project = join(root, 'project');
+    execFileSync('git', ['init', '--quiet', project]);
+    const file = configFile(project);
+    const before = '{\n  // preserve\n  "automations": true\n}\n';
+    writeFileSync(file, before);
+    const gitignore = join(project, '.gitignore');
+    fsFault.rename = (_from, to) => {
+      if (to === gitignore) throw new Error('injected ignore write failure');
+    };
+
+    expect(() => initializeProjectAgents(project, DEFAULT_CONFIG, global)).toThrow('injected ignore write failure');
+    expect(readFileSync(file, 'utf8')).toBe(before);
+    expect(existsSync(gitignore)).toBe(false);
+    expect(existsSync(global)).toBe(false);
+  });
+
   it('ambiguous_yaml_no_write', () => {
     mkdirSync(join(global, 'agents'), { recursive: true });
     writeFileSync(agentMarkdown(global, 'kiki-reviewer'), `---
@@ -145,10 +163,8 @@ body
     const rules = readOpenCodeSettings(global, true).agents['kiki-implementer'].permissions as PermissionRule[];
     expect(rules.filter(rule => JSON.stringify(rule) === JSON.stringify(customAllow))).toHaveLength(1);
     const canonical = generateAgentPermissions()['kiki-implementer'];
-    expect(rules.slice(0, canonical.length)).toEqual(canonical);
-    // Lean output has no secret tail: preserved customs follow the canonical
-    // bracket. The generated role bracket still ends with its own push ask.
-    expect(rules.slice(canonical.length)).toEqual([customAllow]);
+    const tailLength = generateGlobalPermissions().length;
+    expect(rules).toEqual([...canonical.slice(0, -tailLength), customAllow, ...canonical.slice(-tailLength)]);
   });
 
   it('markdown_custom_deny_preserved_with_verified_strip', () => {
@@ -165,7 +181,7 @@ body
       && rule.effect === customDeny.effect);
     expect(index).toBeGreaterThanOrEqual(0);
     // The preserved custom deny follows the canonical lean bracket.
-    expect(index).toBeGreaterThanOrEqual(generateAgentPermissions()['kiki-implementer'].length);
+    expect(index).toBeLessThan(rules.findIndex(rule => rule.resource === 'git push *'));
 
     const after = readFileSync(markdown, 'utf8');
     const settings = parseAgent(after, 'kiki-implementer').settings;
@@ -386,6 +402,8 @@ description: custom
 mode: subagent
 ---
 Existing body only.
+
+${PERMISSION_REQUEST_FRAGMENT}
 `);
     installGlobalFiles(global, true);
     const once = snapshot([
@@ -398,10 +416,10 @@ Existing body only.
     expect(backupCount(global)).toBe(backups);
     const body = parseAgent(readFileSync(reviewer, 'utf8'), 'kiki-reviewer').prompt;
     expect(body.startsWith('Existing body only.')).toBe(true);
-    expect(body.split(HEADING).length - 1).toBe(1);
+    expect(body).not.toContain(HEADING);
   });
 
-  it('conflicting_permission_request_section_is_replaced', () => {
+  it('user_modified_legacy_permission_section_is_kept', () => {
     installGlobalFiles(global);
     const reviewer = agentMarkdown(global, 'kiki-reviewer');
     writeFileSync(reviewer, `---
@@ -420,12 +438,12 @@ Different managed content.
     const text = readFileSync(reviewer, 'utf8');
     expect(text).toContain('# Existing');
     expect(text).toContain('KEEP CUSTOM BODY');
-    expect(text).not.toContain('Different managed content.');
-    expect(text).toContain(PERMISSION_REQUEST_FRAGMENT);
+    expect(text).toContain('Different managed content.');
+    expect(text).not.toContain(PERMISSION_REQUEST_FRAGMENT);
     expect(text.split(HEADING).length - 1).toBe(1);
   });
 
-  it('duplicate_permission_request_heading_no_writes', () => {
+  it('duplicate_permission_request_headings_are_kept', () => {
     installGlobalFiles(global);
     const reviewer = agentMarkdown(global, 'kiki-reviewer');
     writeFileSync(reviewer, `---
@@ -442,14 +460,11 @@ ${HEADING}
 
 Second.
 `);
-    const before = snapshot([
-      ...AGENTS.map(name => agentMarkdown(global, name)),
-      configFile(global), join(global, 'kiki/agentic-workflow.md'),
-    ]);
-    const backups = backupCount(global);
-    expect(() => installGlobalFiles(global, true)).toThrow(/managed|conflict|duplicate/i);
-    expect(snapshot(Object.keys(before))).toEqual(before);
-    expect(backupCount(global)).toBe(backups);
+    installGlobalFiles(global, true);
+    const body = parseAgent(readFileSync(reviewer, 'utf8'), 'kiki-reviewer').prompt;
+    expect(body.split(HEADING).length - 1).toBe(2);
+    expect(body).toContain('First.');
+    expect(body).toContain('Second.');
   });
 
   it('behavior_section_and_consent_migrate_custom_prompts_without_overwriting', () => {
@@ -482,10 +497,7 @@ ${legacyConsent}
     expect(text).toContain(toolLine);
     expect(text.split(toolLine).length - 1).toBe(1);
     expect(text.split('## Kiki baseline behavior (v1)').length - 1).toBe(1);
-    expect(text.indexOf('## Kiki baseline behavior (v1)'))
-      .toBeLessThan(text.indexOf('## Kiki managed permission requests (v1)'));
-    const body = parseAgent(text, 'kiki-reviewer').prompt;
-    expect(body.trimEnd().endsWith(PERMISSION_REQUEST_FRAGMENT.trimEnd())).toBe(true);
+    expect(text).not.toContain(HEADING);
 
     // Repeated update is byte-stable.
     const once = readFileSync(reviewer);
@@ -570,6 +582,8 @@ description: custom
 mode: subagent
 ---
 Existing body only.
+
+${PERMISSION_REQUEST_FRAGMENT}
 `);
     const beforeReviewer = readFileSync(reviewer);
     const beforeConfig = readFileSync(configFile(global));

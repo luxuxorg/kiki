@@ -27,34 +27,9 @@ findings and no exception. Live model migration, provider login and the optional
 rollback drill are user-owned; unreported checks are not claimed. See
 [`docs/migrations/kiki-3-oc2-acceptance.md`](docs/migrations/kiki-3-oc2-acceptance.md).
 
-**Security boundaries:** Kiki's generated agent defaults are a lean 106-entry
-baseline: 91 per-role lines (allow `shell *`; ask `kiki permissions add *` and
-`kiki permissions remove *`; deny `edit *`, then allow the role's own edit
-territory plus targeted `/tmp/**` and `tmp/**` edit and external-directory
-grants; a final `git push *` ask), one managed top-level `permissions` entry
-asking for `git push *`, and a managed top-level `policies` block with 14 secret
-read/edit denies. `kiki permissions list|check` need no own rule because they
-run under the allowed shell. The seven secret patterns are denied for both
-reading and writing for every agent, including against later saved grants,
-because policies are checked after permissions and can never allow (see
-[Security boundaries and approvals](#security-boundaries-and-approvals)). The
-2026-11-20 consolidation moved the role baselines to the global config's
-`agents.<id>.permissions` arrays and removed permissions from agent Markdown; the
-2026-11-23 baseline simplification reduced the 569-rule catalog to this form and
-retired the publishing-ask catalog, force-push denies, alternate-route rules,
-per-role read allows and worktree mirror rules. Publishing beyond `git push` and
-tool routes are now prompt-governed behavioral rules, not mechanical gates.
-Role territories apply in worktrees when OpenCode resolves the patterns per
-working directory; the probe passed and no separate worktree mirror rules are
-emitted. User entries at the two managed top-level locations are preserved and
-Kiki's marked fragments follow them; a changed managed fragment stops the
-update with evidence. Project configs still hold only explicit additions.
-On 2026-11-13, before the simplified baseline, the user confirmed that an
-orchestrator-dispatched implementer's harmless `printf` command raised a
-permission prompt in the root UI and returned its expected output; the approval
-option was not recorded. That historical observation verifies the subagent ask
-path under the earlier ask-first policy, not the current rule set or every
-remaining approval/wait scenario.
+**Security boundaries:** Kiki keeps role-specific file ownership, shared scratch at
+`/tmp/opencode/**`, and OpenCode approval for selected outbound commands, including
+`git push` and `lftp`. See [Security boundaries and approvals](#security-boundaries-and-approvals).
 
 ## Requirements
 
@@ -271,13 +246,8 @@ a project `opencode.jsonc` can select a reviewer model:
 }
 ```
 
-Kiki-managed project permissions are bounded additional file/folder read or edit
-grants, not replacement baselines or shell grants. Unsupported paths and grants
-crossing protected role boundaries are rejected; necessary file-protection masks
-follow accepted grants so secret descendants remain denied. Models are independent.
-
-Kiki also maintains two marked top-level fragments in the global config: one
-`permissions` entry asking for `git push *`, and a `policies` block with 14
+Kiki maintains two marked top-level fragments in the global config: native
+outbound `permissions` and a `policies` block with 14
 secret read/edit denies. User entries at both locations stay untouched and
 Kiki's fragments follow them; Kiki recognizes its own entries on every update
 and stops with file, location and expected/observed evidence if a managed
@@ -288,63 +258,13 @@ allow, and therefore bind every agent. Kiki validates its own writes, not
 arbitrary external edits; no runtime enforcement hook is installed. File-tool
 restrictions are not a shell sandbox.
 
-### Managed project permission requests
+### Previous project permission grants
 
-`kiki permissions` manages only project OpenCode configuration. It never edits
-global policy, prompts or Markdown. The lean global baseline does not change its
-behavior: `list` and `check` are read-only and print
-permission rule metadata only — scope, file, agent, index, action, resource and
-effect. `check` reports conflicts such as duplicate agent keys, legacy baseline
-mirrors and unsafe surviving asks, and exits non-zero when it finds one. Neither
-subcommand writes files or prints provider, model or prompt settings.
-
-```text
-kiki permissions list [--project <dir>] [--agent <name>]
-kiki permissions check [--project <dir>] [--agent <name>]
-kiki permissions add <literal-resource> --agent <name> --action read|edit [--project <dir>] [--file <project-config-path>] --apply
-kiki permissions remove --agent <name> --entry <index> --action <action> --resource <literal-resource> --effect allow|ask|deny [--project <dir>] [--file <project-config-path>] --apply
-```
-
-`--project` defaults to the current directory. The target is the project's sole
-existing config among `opencode.json`, `opencode.jsonc`,
-`.opencode/opencode.json` and `.opencode/opencode.jsonc`, or `opencode.jsonc`
-when none exists; if multiple exist, `--file` is required and must name one of
-those candidates. `add` and `remove` are previews by default and write only with
-explicit `--apply`. Writes use the existing backup → patch → verify → rollback
-transaction into `.agentic/kiki/backups`, preserve unrelated JSONC bytes and the
-file mode, and refuse a target that changed since planning, duplicate agent
-keys, or comments inside the permission array that would be lost. A write is
-also refused if the selected project path is outside the project or overlaps
-the global configuration root; no general symlink-target enforcement is
-claimed.
-
-`add` creates one narrow literal file or directory `allow` grant for `read` or
-`edit` only. The unchanged project validator rejects secret, role-boundary and
-publishing violations; redundant grants, grants already covered by an inherited
-or local allow, and grants that a retained restriction would override are
-refused. Re-adding an already-covered grant is refused without writes. The CLI
-intentionally does not expose every validator-supported form: project-level
-`external_directory`/`/tmp` additions remain hand-addable only. The global role
-baseline carries its own targeted `/tmp/**` and `tmp/**` grants.
-
-`remove` deletes exactly the entry selected by zero-based `--entry` plus its
-exact action, resource and effect tuple. It can remove a user-handwritten
-project entry as well as a Kiki-written one; selection, not guessed provenance,
-authorizes removal. It refuses a stale index or changed tuple, an entry
-inherited from global/ancestor configuration, an entry still required as
-mandatory protection for surviving rules, an unsupported surviving ask, and a
-legacy baseline mirror. Protection masks and the secret deny suffix are
-recomputed for the survivors, and unrelated rules stay in order. Managed writes
-never create an orphaned protective suffix, but one fail-closed case remains:
-after a Kiki `add`, removing the only grant is refused because its trailing
-protective suffix would be orphaned; recovering a manually orphaned suffix
-requires a manual file edit, outside the managed-write guarantee.
-
-An approval ask is OpenCode's native human prompt. The CLI validates rule shape
-only: it records no consent and cannot verify that a human saw or approved the
-prompt. A rejected ask or `PERMISSION_BLOCKED` stops the request without retry or
-workaround. No native visual-consent, wrapper-hardening or tamperproof claim is
-made.
+The `kiki permissions` command has been removed. Rules it previously wrote
+remain in the project's `agents.<id>.permissions` until removed from that file.
+OpenCode's `/api/permission/saved` manages native saved approvals, not
+configuration rules. The documented native reload cancels pending requests and
+running sessions use fresh services at the next step boundary.
 
 Model selection has one source: native OpenCode configuration; there is no frontmatter
 sync or setup-time model slot.
@@ -357,11 +277,8 @@ local Markdown frontmatter take precedence.
 
 ### Security boundaries and approvals
 
-Kiki's generated agent defaults (rendered from `src/cli/config.ts`) are a lean
-106-entry baseline: 91 per-role lines, one managed top-level `permissions` entry
-and 14 managed policy statements. The per-role lines include four targeted
-`/tmp` grants (edit and external-directory for `/tmp/**` and `tmp/**`); other
-external-directory access stays prompt-governed/hand-addable.
+Every role has read/write scratch access under `/tmp/opencode/**`. File-tool
+writes are otherwise scoped to each role's project territory.
 
 - **Routine local work is allowed.** Every role starts with `allow shell *`, so
   ordinary local commands run without a prompt. Role prompts still restrict
@@ -369,37 +286,29 @@ external-directory access stays prompt-governed/hand-addable.
   not by a native shell deny. The obsolete legacy exact-command allows for
   configured build/test/lint/security values were removed because the wildcard
   subsumes them.
-- **Managed permission commands are gated.** All eight roles, the orchestrator
-  included, ask for `kiki permissions add *` and `kiki permissions remove *`
-  after the `shell *` allow. `kiki permissions list` and `check` need no own rule
-  because they run under that allow. Only the literal space wildcard is named;
-  there is no prefix glob, so `addendum` cannot match. Every other shell form
-  runs under the broad allow: there is no wrapper-hardening engine and no
-  bypass-proof promise.
 - **Each role may edit only its own territory.** After `deny edit *`, only the
   role's own file globs are allowed: orchestrator `.agentic/kiki/TASK_REGISTRY.json`
   and `.superpowers/sdd/**`; brainstormer and planner `docs/superpowers/**`;
-  implementer `src/**`, `tests/**`, `.gitignore` and `.superpowers/sdd/**`;
-  gui-designer `src/**`, `tests/**` and `.superpowers/sdd/**`; reviewer and
-  escalation `.agentic/reviews/*` and `.opencode/docs/reviews/*`; historian
-  `docs/**`, `README*`, `CHANGELOG*` and `.agentic/**`. The same territory
-  patterns cover worktrees when OpenCode resolves them per working directory;
-  no separate `.worktree/**`/`.worktrees/**` mirror rules are emitted.
+  implementer and GUI designer source, tests, manifests, lockfiles, scripts
+  and supported project configuration; reviewer and escalation
+  `.agentic/reviews/**`; historian `docs/**` except `docs/superpowers/**`,
+  plus `README*` and `CHANGELOG*`. Builders report plan defects to the planner
+  through the orchestrator. Run `kiki init <project>` to configure the native
+  `.worktrees` default in a Git project, keeping any existing setting. Kiki
+  adds a project ignore rule when using that default and does not relocate
+  existing worktrees. Builders have targeted file patterns within these
+  worktrees, rather than a blanket grant; reviews go in the main checkout.
 - **Secrets are denied globally.** The managed `policies` block denies `read` and
   `edit` for `.env*`, `**/.env*`, `**/*secret*`, `**/*credential*`, `**/*.pem`,
   `**/*.key` and `**/id_rsa*` — 14 statements. Policies are evaluated after all
   permission rules and saved grants and can never allow, so a role territory or
   a hand-written allow cannot open these paths. Rewriting the managed block
   disables it; the next update then stops with drift evidence.
-- **Only `git push` asks among publishing commands.** Every role ends its rules with
-  `ask shell git push *`; a managed top-level `ask shell git push *` reaches
-  agents without their own rules, because a top-level ask alone does not bind a
-  role that has its own rules (measured). `git push --force` and other force
-  forms therefore ask rather than being hard-denied; an accepted or rejected ask
-  is still the stop point. All other publishing and remote-changing commands
-  (for example `gh release`, deploy commands, `ssh`, `scp`, `rsync` and
-  `npm publish`) run under `allow shell *`; the binding prompt and the transcript
-  are the control, not a command catalog.
+- **Selected outbound commands ask natively.** Direct `git push` (including
+  the listed `-C` and `-c` forms), `lftp`, SSH transfers and selected publishing
+  and GitHub mutations ask. The outbound asks come after custom global role
+  rules in Kiki's installed arrays; their top-level copies can affect non-Kiki
+  agents. Read-only commands such as `gh pr view` do not ask under the baseline.
 - **Tool and route boundaries are prompt-governed.** The alternate-route
   permission rules are retired. Generated prompts tell the brainstormer,
   planner, implementer, gui-designer, reviewer and escalation that web research
@@ -433,18 +342,9 @@ Behavior when a decision is needed:
   `Behavioral rule:` prefix. Only the exact previously generated line is
   replaced: a user-edited consent paragraph keeps its own wording, and the
   canonical line is added alongside it.
-- Every generated role prompt ends with one `## Kiki managed permission
-  requests (v1)` fragment. It permits any role, orchestrator included, to
-  request additional file/directory rights for its own role only through the
-  canonical `kiki permissions add ... --apply` path when the validator permits
-  and a human approves the native ask. It grants no general command rights and
-  never permits self-authorization, global-policy or raw-config edits, wrappers,
-  alternate tools, scripts or delegation. The fragment is delivered only by the
-  reviewed generator and a normal backed-up `kiki update`; the CLI never edits
-  prompts or Markdown. A rejected ask or `PERMISSION_BLOCKED` stops immediately
-  without retry or workaround. User text appended after the managed fragment
-  makes the next update fail preflight safely rather than overwrite it; a
-  v1→v2 transition story is future work.
+- A native `once` reply proceeds without a second chat approval. Updates remove
+  the exact obsolete grant fragment even when the rest of the prompt is kept.
+  Authored changes to the legacy fragment are preserved and reported.
 - The watchdog source tracks pending permission requests per child, pauses stuck
   evaluation while an approval is pending, excludes the waiting time from active
   age and resets silence on the final reply. Fake-clock tests cover this logic.
@@ -459,23 +359,17 @@ Behavior when a decision is needed:
 saves the proposed command prefix as a project-scoped grant, and later matching
 commands run without asking; auto-accept answers every pending request, including
 the `git push` ask. The user's discipline is to answer `once` and not `Always`.
-**Saved-grant inventory is not a current work item:** Kiki cannot yet inventory
-or remove saved grants, so any review of accumulated grants is manual, and the UI
-steps for reviewing or removing a grant were not verified. These
-notices are mistake protection, not a sandbox: Kiki does not detect or enforce
-around saved grants or auto-accept, and approving a publish means "make it live",
-not "this code is safe". Only `git push` asks among publishing operations; other publishing and
-transfer commands are not gated and run under the allowed shell, so an allowed
-local script can still perform network actions.
+Do not use `--auto` when approval is required. File-tool boundaries and listed
+command patterns are not a shell or network sandbox: the scanner may not see
+outbound actions inside scripts, aliases or unlisted forms. Automations remain
+enabled and human-managed; do not assume scheduled actions prompt when they run.
+The `git -C` and `git -c` patterns are command-text matches: a `push` token in
+an argument such as a commit message can also trigger a prompt.
 
 **Managed-write limits.** Managed writes are not tamperproofness. Arbitrary
 manual native edits remain possible and are outside the guarantee. `kiki update`
-preserves unknown rules as customs but provides no provenance tracking or
-runtime enforcement, and `kiki permissions check` reports selected project
-conflicts, not every hand-edited override. Inherited ASK tuples placed in a
-project tier are accepted wherever they appear (unlike denies); hand edits can
-still change permission-rule outcomes under last-match, and `check` does not
-report every such override. The policy block is stronger: a hand-written allow
+preserves unknown rules as customs. Native project overrides can still change
+permission-rule outcomes under last-match. The policy block is stronger: a hand-written allow
 cannot open a secret path, although rewriting the managed block itself disables
 it and makes the next update stop with drift evidence. Managed writes cannot
 produce these states, and they remain accepted residual risks of hand editing.
@@ -517,7 +411,7 @@ claimed; re-probe if behavior looks wrong. See the
 [plan](docs/superpowers/plans/2026-11-12-security-boundaries-plan.md) and
 [probe record](docs/research/2026-11-12-security-boundaries-probes.md).
 
-**Managed permission requests and lean baseline status (2026-11-23).** The
+**Historical verification (2026-11-23, before the grant CLI was removed).** The
 command, generator rules, role fragment, managed global fragments and lean
 74-entry baseline are implemented and passed final review (PASS_WITH_NOTES,
 notes accepted); the owner-directed OC1/V1 migration removal (no `kiki migrate`,
@@ -740,11 +634,6 @@ It does not repair an already running or stuck OpenCode session.
 - `kiki stats [path]`: read-only summary of the opt-in metadata ledger, the
   configured health log and existing task-registry references. It makes no model
   call, writes nothing and never opens referenced spec/plan documents.
-- `kiki permissions list|check [--project <path>] [--agent <name>]`: read-only
-  permission rule metadata and project conflicts; `add`/`remove` preview by
-  default and write only with `--apply` (see
-  [Managed project permission requests](#managed-project-permission-requests)).
-
 ### Usage diagnostics (opt-in)
 
 Collection is **off by default** and changes nothing until a project opts in

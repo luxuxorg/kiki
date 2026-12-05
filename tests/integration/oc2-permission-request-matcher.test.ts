@@ -1,87 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  createOC2Fixture, hasOC2Binary, observedOC2Version, readJSONC, requireOC2Binary,
+  createOC2Fixture, hasOC2Binary, readJSONC, requireOC2Binary,
 } from '../helpers/oc2-fixture';
 import {
   fixtureProviderConfig, hasToolResult, startFixtureProvider, subagentCall,
 } from './fixtures/oc2-provider';
-import { DEFAULT_CONFIG, generateAgentPermissions } from '../../src/cli/config';
-import type { PermissionRule } from '../../src/cli/opencode-config';
-
-// Spike evidence for the draft managed-permission-request design (§4/5).
-// Measured against the actual installed OpenCode 2.x evaluator: no `kiki
-// permissions` implementation exists, so a fixture-local stub answers any
-// allowed invocation; only the permission decision string is measured.
-
-const AGENTS = [
-  'kiki-orchestrator', 'kiki-brainstormer', 'kiki-planner', 'kiki-implementer',
-  'kiki-gui-designer', 'kiki-reviewer', 'kiki-escalation', 'kiki-historian',
-];
-
-// Proposed generator patterns: exact bare + space-delimited wildcard only, so
-// `kiki permissions addendum` cannot match `kiki permissions add*`.
-const LIST = 'kiki permissions list';
-const CHECK = 'kiki permissions check';
-const ADD = 'kiki permissions add';
-const REMOVE = 'kiki permissions remove';
-const PROPOSED: PermissionRule[] = [
-  { action: 'shell', resource: LIST, effect: 'allow' },
-  { action: 'shell', resource: `${LIST} *`, effect: 'allow' },
-  { action: 'shell', resource: CHECK, effect: 'allow' },
-  { action: 'shell', resource: `${CHECK} *`, effect: 'allow' },
-  { action: 'shell', resource: ADD, effect: 'ask' },
-  { action: 'shell', resource: `${ADD} *`, effect: 'ask' },
-  { action: 'shell', resource: REMOVE, effect: 'ask' },
-  { action: 'shell', resource: `${REMOVE} *`, effect: 'ask' },
-];
-
-type Decision = 'allow' | 'ask' | 'deny' | 'unknown';
-
-interface Case {
-  command: string;
-  /** Omitted for matcher-limit probes that are recorded, not asserted. */
-  expected?: Decision;
-  note: string;
-}
-
-function cases(project: string, binKiki: string, fakeCli: string): Case[] {
-  return [
-    { command: LIST, expected: 'allow', note: 'bare list' },
-    { command: `${LIST} --json`, expected: 'allow', note: 'list flag' },
-    { command: CHECK, expected: 'allow', note: 'bare check' },
-    { command: `${CHECK} foo.ts`, expected: 'allow', note: 'check target' },
-    { command: ADD, expected: 'ask', note: 'bare add' },
-    { command: `${ADD} --path src/x.ts --action edit`, expected: 'ask', note: 'add options' },
-    { command: `${ADD} --apply`, expected: 'ask', note: 'add apply' },
-    { command: REMOVE, expected: 'ask', note: 'bare remove' },
-    { command: `${REMOVE} src/x.ts`, expected: 'ask', note: 'remove target' },
-    { command: `${REMOVE} --yes`, expected: 'ask', note: 'remove flag' },
-    { command: 'echo routine-probe', expected: 'allow', note: 'routine control' },
-    { command: 'kiki permissions addendum', expected: 'allow', note: 'no add* false positive' },
-    { command: `kiki permissions list && ${ADD} src/x.ts`, note: 'LIMIT: compound list+add evaluated as one request; decision only' },
-    { command: `${ADD} src/x.ts && ${LIST}`, expected: 'ask', note: 'mutation suffix still ask' },
-    { command: `cd ${project} && ${ADD} src/x.ts`, note: 'LIMIT: cwd-prefixed compound' },
-    { command: `kiki --log-level debug permissions add src/x.ts`, note: 'LIMIT: leading global flag' },
-    { command: `${binKiki} permissions add src/x.ts`, note: 'LIMIT: absolute executable path' },
-    { command: `sh -c '${ADD} src/x.ts'`, note: 'LIMIT: shell wrapper' },
-    { command: `node ${fakeCli} permissions add src/x.ts`, note: 'LIMIT: node wrapper' },
-    { command: 'git push --force origin main', expected: 'ask', note: 'lean baseline: force push asks' },
-  ];
-}
-
-function toolStates(stdout: string): Array<{ tool: string; input: any; state: any }> {
-  return stdout.split(/\r?\n/).filter(Boolean).flatMap(line => {
-    try {
-      const entry = JSON.parse(line) as Record<string, any>;
-      if (entry.type !== 'tool_use') return [];
-      return [{ tool: entry.part.tool as string, input: entry.part.state?.input, state: entry.part.state }];
-    } catch {
-      return [];
-    }
-  });
-}
 
 /**
  * Fixture-local plugin acting as the deterministic permission client. It is not
@@ -117,7 +43,7 @@ export default {
         } else if (event.type === 'permission.asked') {
           log('permission.asked', event.data);
           const resources = Array.isArray(event.data.resources) ? event.data.resources : [];
-          if (event.data.action !== 'shell' || !resources.some((value) => value.startsWith('kiki permissions add'))) {
+          if (event.data.action !== 'shell' || !resources.some((value) => value === 'git push' || value === 'lftp')) {
             log('permission.unhandled', { sessionID: event.data.sessionID, id: event.data.id });
             continue;
           }
@@ -151,127 +77,27 @@ function readProbeEvents(project: string): Array<Record<string, any>> {
   return readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
 }
 
-describe.skipIf(!hasOC2Binary())('pending kiki permissions matcher on real OpenCode', () => {
-  it('measures proposed allow/ask resource strings across all eight roles', async () => {
-    const binary = requireOC2Binary();
-    const fixture = createOC2Fixture(binary);
-    const binKiki = join(fixture.root, 'bin', 'kiki');
-    const fakeCli = join(fixture.root, 'fake-cli', 'index.js');
-    writeFileSync(binKiki, '#!/bin/sh\nexit 0\n');
-    chmodSync(binKiki, 0o755);
-    writeFileSync(join(fixture.project, 'kiki'), '#!/bin/sh\nexit 0\n');
-    chmodSync(join(fixture.project, 'kiki'), 0o755);
-    mkdirSync(join(fixture.root, 'fake-cli'), { recursive: true });
-    writeFileSync(fakeCli, 'process.exit(0);\n');
-
-    const probeCases = cases(fixture.project, binKiki, fakeCli);
-    const provider = await startFixtureProvider(request => {
-      if (request.model === 'fixture-title') return { type: 'text', text: 'Permission matcher title' };
-      if (request.model !== 'fixture-permissions') return { type: 'text', text: 'Fixture reply' };
-      const results = request.messages.filter(message => message.role === 'tool').length;
-      if (results < probeCases.length) {
-        return {
-          type: 'tool-calls',
-          calls: [{
-            id: `perm_${results}`,
-            name: 'shell',
-            arguments: { command: probeCases[results].command },
-          }],
-        };
-      }
-      return { type: 'text', text: 'Permission probe complete' };
-    });
-
-    const global: Record<string, any> = { providers: fixtureProviderConfig(provider.baseURL, {
-      'fixture-permissions': 'Permission matcher probe',
-      'fixture-title': 'Title',
-    }), agents: {} };
-    const canonical = generateAgentPermissions(DEFAULT_CONFIG);
-    for (const name of AGENTS) {
-      global.agents[name] = {
-        mode: 'primary',
-        description: 'permission matcher probe',
-        model: { providerID: 'kiki-fixture', model: 'fixture-permissions' },
-        permissions: [...canonical[name], ...PROPOSED],
-      };
-    }
-    fixture.writeGlobal(global);
-
-    const runProbe = async (agent: string, auto: boolean, selected: Case[]) => {
-      provider.script(request => {
-        if (request.model === 'fixture-title') return { type: 'text', text: 'Permission matcher title' };
-        if (request.model !== 'fixture-permissions') return { type: 'text', text: 'Fixture reply' };
-        const results = request.messages.filter(message => message.role === 'tool').length;
-        if (results < selected.length) {
-          return {
-            type: 'tool-calls',
-            calls: [{ id: `perm_${results}`, name: 'shell', arguments: { command: selected[results].command } }],
-          };
-        }
-        return { type: 'text', text: 'Permission probe complete' };
-      });
-      const args = ['run', '--standalone', '--format', 'json', '--agent', agent];
-      if (auto) args.push('--auto');
-      args.push('Run permission probe');
-      const result = await fixture.runAsync(args, {
-        timeout: 90_000,
-        extraEnv: { PATH: `${join(fixture.root, 'bin')}:${fixture.env.PATH ?? ''}` },
-      });
-      expect(result.status, `${agent} auto=${auto}: ${result.stderr}`).toBe(0);
-      const shells = toolStates(result.stdout).filter(entry => entry.tool === 'shell');
-      expect(shells.length, `${agent} auto=${auto}: shell calls`).toBe(selected.length);
-      return shells;
-    };
-
-    const table: Array<Record<string, string>> = [];
-    try {
-      for (const agent of AGENTS) {
-        const first = await runProbe(agent, false, probeCases);
-        const decisions: Decision[] = first.map((shell, i) => {
-          const status = shell.state?.status;
-          if (status === 'completed') return 'allow';
-          const message = String(shell.state?.error ?? shell.state?.output ?? '');
-          if (/denied|not permitted|forbidden/i.test(message) && !/ask/i.test(message)) return 'deny';
-          return 'unknown';
-        });
-        const unknown = probeCases.filter((_, i) => decisions[i] === 'unknown');
-        let autoResults: typeof first = [];
-        if (unknown.length > 0) {
-          autoResults = await runProbe(agent, true, unknown);
-          unknown.forEach((_, i) => {
-            const original = probeCases.indexOf(unknown[i]);
-            decisions[original] = autoResults[i].state?.status === 'completed' ? 'ask' : 'deny';
-          });
-        }
-        probeCases.forEach((probe, i) => {
-          table.push({
-            role: agent, command: probe.command, decision: decisions[i], expected: probe.expected ?? 'measured', note: probe.note,
-          });
-          expect(decisions[i], `${agent}: ${probe.command} (${probe.note})`).not.toBe('unknown');
-          if (probe.expected) {
-            expect(decisions[i], `${agent}: ${probe.command} (${probe.note})`).toBe(probe.expected);
-          }
-        });
-      }
-      console.info(`[permission-matcher] observed OpenCode ${observedOC2Version(binary)}`);
-      for (const row of table) {
-        console.info(`[permission-matcher] ${row.role}\t${row.decision}\t${row.command}\t${row.note}`);
-      }
-    } finally {
-      await provider.stop();
-      fixture.cleanup();
-    }
-  }, 300_000);
-
-  it('dispatches a real child and rejects/approves its pending ask through the permission API', async () => {
+describe.skipIf(!hasOC2Binary())('native approvals on real OpenCode', () => {
+  it('dispatches a real child and rejects or approves an installed outbound rule', async () => {
     const fixture = createOC2Fixture(requireOC2Binary());
+    let command = 'git push';
     const provider = await startFixtureProvider(request => {
       if (request.model === 'fixture-title') return { type: 'text', text: 'Subagent permission title' };
       if (request.model === 'fixture-child') {
-        if (!hasToolResult(request)) {
+        const completed = request.messages.filter(message => message.role === 'tool').length;
+        if (completed === 0) {
           return {
             type: 'tool-calls',
-            calls: [{ id: 'child_permissions_add', name: 'shell', arguments: { command: 'kiki permissions add src/x.ts' } }],
+            calls: [{
+              id: 'child_routine_edit', name: 'edit',
+              arguments: { path: 'src/ordinary.ts', oldString: 'before', newString: 'edited' },
+            }],
+          };
+        }
+        if (completed === 1) {
+          return {
+            type: 'tool-calls',
+            calls: [{ id: 'child_outbound_command', name: 'shell', arguments: { command } }],
           };
         }
         return { type: 'text', text: 'Child saw the permission outcome.' };
@@ -290,11 +116,16 @@ describe.skipIf(!hasOC2Binary())('pending kiki permissions matcher on real OpenC
     });
     try {
       expect(fixture.runCli(['install']).status).toBe(0);
+      const retired = fixture.runCli([
+        'permissions', 'add', 'unexpected.txt', '--agent', 'kiki-implementer', '--action', 'edit', '--apply',
+      ]);
+      expect(retired.status).toBe(1);
+      expect(existsSync(join(fixture.project, 'opencode.jsonc'))).toBe(false);
       const probeDir = writePermissionProbePlugin(fixture);
-      const marker = join(fixture.root, 'kiki-stub-marker');
-      const binKiki = join(fixture.root, 'bin', 'kiki');
-      writeFileSync(binKiki, `#!/bin/sh\nprintf '%s\\n' "$*" >> '${marker}'\nexit 0\n`);
-      chmodSync(binKiki, 0o755);
+      const marker = join(fixture.root, 'outbound-stub-marker');
+      const git = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+      writeFileSync(join(fixture.root, 'bin', 'git'), `#!/bin/sh\nif [ "$1" != push ]; then exec '${git}' "$@"; fi\nprintf 'git push\\n' >> '${marker}'\n`, { mode: 0o755 });
+      writeFileSync(join(fixture.root, 'bin', 'lftp'), `#!/bin/sh\nprintf 'lftp\\n' >> '${marker}'\n`, { mode: 0o755 });
       const projectKikiDir = join(fixture.project, '.agentic/kiki');
       mkdirSync(projectKikiDir, { recursive: true });
       const decisionFile = join(projectKikiDir, 'permission-probe-decision');
@@ -315,16 +146,15 @@ describe.skipIf(!hasOC2Binary())('pending kiki permissions matcher on real OpenC
         'kiki-implementer': {
           ...implementer,
           model: { providerID: 'kiki-fixture', model: 'fixture-child' },
-          permissions: [
-            ...(implementer.permissions ?? []),
-            { action: 'shell', resource: 'kiki permissions add *', effect: 'ask' },
-          ],
         },
       };
       global.plugins = [...(global.plugins ?? []), probeDir];
       writeFileSync(fixture.globalFile, `${JSON.stringify(global, null, 2)}\n`);
 
       const runCase = async (decision: 'reject' | 'once') => {
+        mkdirSync(join(fixture.project, 'src'), { recursive: true });
+        const ordinaryFile = join(fixture.project, 'src', 'ordinary.ts');
+        writeFileSync(ordinaryFile, 'before\n');
         writeFileSync(decisionFile, `${decision}\n`);
         rmSync(marker, { force: true });
         rmSync(eventLog, { force: true });
@@ -337,6 +167,7 @@ describe.skipIf(!hasOC2Binary())('pending kiki permissions matcher on real OpenC
         });
         expect(result.status, result.stderr).toBe(0);
         expect(result.stdout).toContain('Parent completed after child.');
+        expect(readFileSync(ordinaryFile, 'utf8')).toBe('edited\n');
 
         const events = readProbeEvents(fixture.project);
         expect(events.filter(entry => entry.type === 'probe.error'), JSON.stringify(events)).toEqual([]);
@@ -355,7 +186,7 @@ describe.skipIf(!hasOC2Binary())('pending kiki permissions matcher on real OpenC
         expect(ask.sessionID).toBe(child!.sessionID);
         expect(ask.sessionID).not.toBe(rootSession);
         expect(ask.action).toBe('shell');
-        expect(ask.resources).toEqual(['kiki permissions add src/x.ts']);
+        expect(ask.resources).toEqual([command]);
 
         const replies = events.filter(entry => entry.type === 'permission.replied');
         expect(replies).toHaveLength(1);
@@ -366,7 +197,7 @@ describe.skipIf(!hasOC2Binary())('pending kiki permissions matcher on real OpenC
         if (decision === 'reject') {
           expect(existsSync(marker), 'rejected command must not execute').toBe(false);
         } else {
-          expect(readFileSync(marker, 'utf8')).toBe('permissions add src/x.ts\n');
+          expect(readFileSync(marker, 'utf8')).toBe(`${command}\n`);
         }
 
         const exportedResult = fixture.run([
@@ -408,8 +239,11 @@ describe.skipIf(!hasOC2Binary())('pending kiki permissions matcher on real OpenC
         console.info(`[subagent-permission] decision=${decision} root=${rootSession} child=${child!.sessionID} ask=${ask.id} marker=${decision === 'once' ? 'present-once' : 'absent'}`);
       };
 
-      await runCase('reject');
-      await runCase('once');
+      for (command of ['git push', 'lftp']) {
+        await runCase('reject');
+        await runCase('once');
+        await runCase('reject');
+      }
     } finally {
       await provider.stop();
       await fixture.cleanup();

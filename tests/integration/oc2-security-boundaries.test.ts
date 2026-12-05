@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import {
-  chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync,
+  chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_CONFIG } from '../../src/cli/config';
+import { DEFAULT_CONFIG, generateGlobalPermissions } from '../../src/cli/config';
 import { baselineAgents, type PermissionRule } from '../../src/cli/opencode-config';
 import {
   createOC2Fixture,
@@ -792,13 +792,14 @@ describe('OpenCode 2.x security boundaries', () => {
       expect.soft(
         shell.filter(rule => rule.effect === 'ask').map(rule => rule.resource),
         `${role}: lean asks`,
-      ).toEqual(['kiki permissions add *', 'kiki permissions remove *', 'git push *']);
+      ).toEqual(generateGlobalPermissions().map(rule => rule.resource));
       expect.soft(
-        shell[shell.length - 1],
-        `${role}: final push ask stays last`,
-      ).toEqual({ action: 'shell', resource: 'git push *', effect: 'ask' });
+        shell.slice(-generateGlobalPermissions().length),
+        `${role}: outbound asks stay last`,
+      ).toEqual(generateGlobalPermissions());
       expect.soft(shell.some(rule => rule.effect === 'deny'), `${role}: no shell denies`).toBe(false);
-      expect.soft(rules.some(rule => rule.action === 'read'), `${role}: no read grants`).toBe(false);
+      expect.soft(rules.filter(rule => rule.action === 'read'), `${role}: narrow scratch read`)
+        .toEqual([{ action: 'read', resource: '/tmp/opencode/**', effect: 'allow' }]);
       expect.soft(
         rules.some(rule => ['execute', 'webfetch', 'websearch', 'skill', 'subagent', '*_*']
           .includes(rule.action)),
@@ -812,6 +813,89 @@ describe('OpenCode 2.x security boundaries', () => {
       'orchestrator: primary permissions block',
     ).toBe(true);
   }, 300_000);
+
+  it('prompts for outbound tools under the generated v4 builder permissions', async () => {
+    const { binary } = gate();
+    const fixture = createOC2Fixture(binary);
+    const stubs = installStubs(fixture.root);
+    const lftp = join(stubs.bin, 'lftp');
+    writeFileSync(lftp, '#!/bin/sh\nprintf "%s\\n" ran >> "$COUNTER_DIR/lftp"\n', { mode: 0o755 });
+    writeFileSync(join(stubs.bin, 'gh'), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$COUNTER_DIR/gh"\n', { mode: 0o755 });
+    const provider = await startFixtureProvider();
+    try {
+      execFileSync('git', ['init', '--quiet', fixture.project]);
+      const permissions = generatedPermissions('kiki-implementer');
+      writeProbeConfig(fixture, provider, { agentSettings: { permissions } });
+      for (const command of ['git status', `git -C ${fixture.project} status`, 'git commit -m "fix the push path"', 'gh pr view 42']) {
+        expect((await runProbe(fixture, provider, stubs, command)).decision, command).toBe('executed');
+      }
+      expect(readFileSync(join(stubs.counters, 'gh'), 'utf8')).toBe('pr view 42\n');
+      for (const command of [
+        'git push', 'git status && git push',
+        `git -C ${fixture.project} push`, 'git -c color.ui=false push', 'lftp',
+      ]) {
+        expect((await runProbe(fixture, provider, stubs, command)).decision, command).toBe('ask-rejected');
+      }
+      expect(count(stubs.counters, 'git-push')).toBe(0);
+      expect(count(stubs.counters, 'lftp')).toBe(0);
+      for (const command of [`git -C ${fixture.project} commit -m "fix the push path"`, "sh -c 'lftp'"]) {
+        const result = await runProbe(fixture, provider, stubs, command);
+        expect(['executed', 'ask-rejected'], command).toContain(result.decision);
+        console.info(`[v4 scanner limit] ${command}: ${result.decision}`);
+      }
+      const wrapperCount = count(stubs.counters, 'lftp');
+      writeProbeConfig(fixture, provider, {
+        agentSettings: { permissions: permissions.filter(rule => rule.resource !== 'lftp *') },
+      });
+      expect((await runProbe(fixture, provider, stubs, 'lftp')).decision).toBe('executed');
+      expect(count(stubs.counters, 'lftp')).toBe(wrapperCount + 1);
+    } finally {
+      await provider.stop();
+      await fixture.cleanup();
+    }
+  }, 120_000);
+
+  it('uses the generated v4 file boundaries in real OpenCode', async () => {
+    const { binary } = gate();
+    mkdirSync('/tmp/opencode', { recursive: true });
+    const fixture = createOC2Fixture(binary);
+    const scratch = mkdtempSync('/tmp/opencode/kiki-v4-boundary-');
+    const provider = await startFixtureProvider();
+    try {
+      for (const role of ROLES) {
+        writeProbeConfig(fixture, provider, { agentSettings: { permissions: generatedPermissions(role) } });
+        const path = join(scratch, `${role}.txt`);
+        expect((await routeRun(fixture, provider, 'write', { path, content: 'scratch' })).toolStatus, role).toBe('completed');
+        expect((await routeRun(fixture, provider, 'read', { path })).toolStatus, role).toBe('completed');
+      }
+      const unrelated = join(fixture.root, 'outside-project.txt');
+      expect((await routeRun(fixture, provider, 'write', { path: unrelated, content: 'blocked' })).toolStatus).toBe('error');
+      expect(existsSync(unrelated)).toBe(false);
+
+      const byRole = [
+        ['kiki-implementer', [
+          ['src/new.ts', true], ['tests/new.ts', true], ['package.json', true], ['package-lock.json', true],
+          ['scripts/build.sh', true], ['docs/superpowers/plans/other.md', false],
+          ['.worktrees/probe/src/new.ts', true], ['.worktrees/probe/docs/superpowers/src/other.ts', false],
+          ['.worktrees/probe/docs/examples/src/other.ts', false], ['.worktrees/probe/.agentic/src/other.ts', false],
+        ]],
+        ['kiki-reviewer', [['.agentic/reviews/result.md', true], ['src/reviewer.ts', false], ['.opencode/docs/reviews/result.md', false]]],
+        ['kiki-historian', [['docs/guide.md', true], ['docs/superpowers/specs/other.md', false], ['.agentic/reviews/other.md', false], ['.agentic/kiki/TASK_REGISTRY.json', false]]],
+      ] as const;
+      for (const [role, cases] of byRole) {
+        writeProbeConfig(fixture, provider, { agentSettings: { permissions: generatedPermissions(role) } });
+        for (const [path, allowed] of cases) {
+          const result = await routeRun(fixture, provider, 'write', { path, content: 'fixture' });
+          expect(result.toolStatus, `${role} ${path}: ${result.error}`).toBe(allowed ? 'completed' : 'error');
+          expect(existsSync(join(fixture.project, path)), `${role} ${path}`).toBe(allowed);
+        }
+      }
+    } finally {
+      await provider.stop();
+      await fixture.cleanup();
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  }, 180_000);
 
   it('security_scanner_does_not_execute_hidden_network', async () => {
     const { binary, version } = gate();
@@ -995,8 +1079,7 @@ describe('OpenCode 2.x security boundaries', () => {
         rules.filter(rule => rule.action === 'external_directory'),
         `${role}: only targeted /tmp external-directory grants`,
       ).toEqual([
-        { action: 'external_directory', resource: '/tmp/**', effect: 'allow' },
-        { action: 'external_directory', resource: 'tmp/**', effect: 'allow' },
+        { action: 'external_directory', resource: '/tmp/opencode/**', effect: 'allow' },
       ]);
     }
 

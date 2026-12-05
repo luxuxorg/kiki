@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -6,6 +7,7 @@ import {
 } from '../helpers/oc2-fixture';
 import { fixtureProviderConfig, startFixtureProvider, type FixtureReply, type FixtureRequest } from './fixtures/oc2-provider';
 import type { PermissionRule } from '../../src/cli/opencode-config';
+import { generateAgentPermissions } from '../../src/cli/config';
 
 /**
  * Baseline worktree probe. The proposed role bracket is `deny edit *` followed
@@ -82,6 +84,61 @@ function editResponder(calls: Array<{ path: string; oldString: string; newString
 }
 
 describe.skipIf(!hasOC2Binary())('baseline worktree territory on real OpenCode', () => {
+  it('uses the role rules from a native worktree and its main checkout', async () => {
+    const fixture = createOC2Fixture(requireOC2Binary());
+    const provider = await startFixtureProvider();
+    try {
+      execFileSync('git', ['init', '--quiet'], { cwd: fixture.project });
+      mkdirSync(join(fixture.project, 'src'), { recursive: true });
+      mkdirSync(join(fixture.project, 'docs/superpowers/src'), { recursive: true });
+      writeFileSync(join(fixture.project, 'src/control.ts'), 'old\n');
+      writeFileSync(join(fixture.project, 'docs/superpowers/src/plan.md'), 'old\n');
+      execFileSync('git', ['add', 'src', 'docs'], { cwd: fixture.project });
+      execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Fixture'], { cwd: fixture.project });
+      writeFileSync(join(fixture.project, 'opencode.jsonc'), '{"worktree":{"directory":".worktrees"}}\n');
+      fixture.writeGlobal({
+        providers: fixtureProviderConfig(provider.baseURL, {
+          'fixture-worktree': 'Worktree probe', 'fixture-title': 'Title',
+        }),
+        agents: {
+          title: { model: { providerID: 'kiki-fixture', model: 'fixture-title' } },
+          'worktree-probe': {
+            mode: 'primary',
+            model: { providerID: 'kiki-fixture', model: 'fixture-worktree' },
+            permissions: generateAgentPermissions()['kiki-implementer'],
+          },
+        },
+      });
+
+      const edits = [
+        { path: 'src/control.ts', oldString: 'old', newString: 'inside' },
+        { path: 'docs/superpowers/src/plan.md', oldString: 'old', newString: 'wrong' },
+      ];
+      const args = ['run', '--standalone', '--format', 'json', '--agent', 'worktree-probe'];
+      provider.script(editResponder(edits));
+      const child = await fixture.runAsync([...args, '--worktree=feature', 'Worktree probe']);
+      expect(child.status, child.stderr).toBe(0);
+      expect(toolStates(child.stdout).map(state => state.status)).toEqual(['completed', 'error']);
+      const worktree = join(fixture.project, '.worktrees/feature');
+      expect(readFileSync(join(worktree, 'src/control.ts'), 'utf8')).toBe('inside\n');
+      expect(readFileSync(join(fixture.project, 'src/control.ts'), 'utf8')).toBe('old\n');
+
+      provider.script(editResponder(edits.map(({ path, ...call }) => ({
+        ...call, path: `.worktrees/feature/${path}`,
+        oldString: path.startsWith('src/') ? 'inside' : 'old',
+        newString: 'from-main',
+      }))));
+      const main = await fixture.runAsync([...args, 'Main checkout probe']);
+      expect(main.status, main.stderr).toBe(0);
+      expect(toolStates(main.stdout).map(state => state.status)).toEqual(['completed', 'error']);
+      expect(readFileSync(join(worktree, 'src/control.ts'), 'utf8')).toBe('from-main\n');
+      expect(readFileSync(join(worktree, 'docs/superpowers/src/plan.md'), 'utf8')).toBe('old\n');
+    } finally {
+      await provider.stop();
+      await fixture.cleanup();
+    }
+  }, 90_000);
+
   it('worktree_cwd_resolves_role_territory', async () => {
     const binary = requireOC2Binary();
     const fixture = createOC2Fixture(binary);

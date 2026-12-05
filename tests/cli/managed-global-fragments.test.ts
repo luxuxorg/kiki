@@ -24,7 +24,7 @@ vi.mock('fs', async (importOriginal) => {
 });
 
 const { installGlobalFiles } = await import('../../src/cli/opencode-config');
-const { generateGlobalPermissions, generateSecretPolicies } = await import('../../src/cli/config');
+const { generateAgentPermissions, generateGlobalPermissions, generateSecretPolicies } = await import('../../src/cli/config');
 import type { PermissionRule } from '../../src/cli/opencode-config';
 
 const PERMISSIONS_BEGIN = '/* kiki managed permissions begin */';
@@ -94,6 +94,41 @@ describe('managed global permission and policy fragments', () => {
     fsFault.rename = undefined;
     fsFault.afterRename = undefined;
     rmSync(root, { recursive: true, force: true });
+  });
+
+  it('updates the old generated push-only block without rewriting user entries', () => {
+    const user = '{ "action": "shell", "resource": "git status *", "effect": "allow" }';
+    const old: Record<string, PermissionRule[]> = JSON.parse(readFileSync(
+      new URL('../fixtures/kiki-permission-baseline-77c627f.json', import.meta.url), 'utf8',
+    ));
+    const custom: PermissionRule = { action: 'shell', resource: 'git *', effect: 'allow' };
+    const model = { providerID: 'custom', model: 'keep' };
+    const agents = Object.fromEntries(Object.entries(old).map(([name, rules]) => [
+      name, name === 'kiki-implementer' ? { permissions: [...rules, custom], model } : { permissions: rules },
+    ]));
+    writeFileSync(target(global), `{
+  "permissions": [
+    ${user},
+    ${PERMISSIONS_BEGIN}
+    { "action": "shell", "resource": "git push *", "effect": "ask" }
+    ${PERMISSIONS_END}
+  ],
+  "agents": ${JSON.stringify(agents)}
+}`);
+    installGlobalFiles(global, true);
+    expect(data(global).permissions).toEqual([JSON.parse(user), ...generateGlobalPermissions()]);
+    const expected = generateAgentPermissions();
+    const outboundLength = generateGlobalPermissions().length;
+    for (const [agent, rules] of Object.entries(expected)) {
+      expect(data(global).agents[agent].permissions, agent).toEqual(agent === 'kiki-implementer'
+        ? [...rules.slice(0, -outboundLength), custom, ...rules.slice(-outboundLength)]
+        : rules);
+    }
+    expect(data(global).agents['kiki-implementer'].model).toEqual(model);
+    const installed = readTarget(global);
+    expect(installed).toContain(user);
+    installGlobalFiles(global, true);
+    expect(readTarget(global)).toBe(installed);
   });
 
   it('append_preserves_user_prefix', () => {
@@ -175,7 +210,7 @@ describe('managed global permission and policy fragments', () => {
     const after = data(global);
     // The unmarked user copy survives and a separately marked Kiki copy is
     // appended; no global deduplication happens.
-    expect(after.permissions).toHaveLength(2);
+    expect(after.permissions).toHaveLength(generateGlobalPermissions().length + 1);
     expect(after.permissions.filter((rule: PermissionRule) =>
       JSON.stringify(rule) === JSON.stringify(userPermission))).toHaveLength(2);
     expect(after.policies).toHaveLength(1 + generateSecretPolicies().length);

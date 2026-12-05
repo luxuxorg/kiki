@@ -129,7 +129,7 @@ describe('global agent baselines', () => {
     for (const [name] of Object.entries(agents)) {
       expect(rules(name)[0], name).toEqual({ action: 'shell', resource: '*', effect: 'allow' });
       expect(rule(name, 'edit', '*')?.effect, name).toBe('deny');
-      expect(rules(name).some(entry => entry.action === 'read'), name).toBe(false);
+      expect(rule(name, 'read', '/tmp/opencode/**')?.effect, name).toBe('allow');
       expect(rules(name).some(entry => SECRET_GLOBS.includes(entry.resource)), name).toBe(false);
       expect(rules(name).some(entry => ['write', 'patch', 'apply_patch'].includes(entry.action)), name).toBe(false);
     }
@@ -138,17 +138,16 @@ describe('global agent baselines', () => {
     expect(rule('kiki-reviewer', 'edit', '*')?.effect).toBe('deny');
     expect(generateSecretPolicies()).toHaveLength(SECRET_GLOBS.length * 2);
   });
-  it('relies on measured cwd resolution with no worktree mirror grants', () => {
+  it('keeps native worktree edits within role paths', () => {
     const edit = (name: string, resource: string) => rule(name, 'edit', resource)?.effect;
     for (const [name] of Object.entries(agents)) {
-      expect(rules(name).some(entry => entry.resource.startsWith('.worktree')), name).toBe(false);
       expect(edit(name, '.worktrees/**'), name).toBeUndefined();
     }
     // The plain role territory still applies when the session cwd is the
     // worktree (measured in oc2-baseline-worktree.test.ts).
     expect(edit('kiki-brainstormer', 'docs/superpowers/**')).toBe('allow');
     expect(edit('kiki-implementer', 'src/**')).toBe('allow');
-    expect(edit('kiki-reviewer', '.agentic/reviews/*')).toBe('allow');
+    expect(edit('kiki-reviewer', '.agentic/reviews/**')).toBe('allow');
     expect(edit('kiki-historian', 'docs/**')).toBe('allow');
   });
   it('retains the documentation completion gate and inline skills', () => {

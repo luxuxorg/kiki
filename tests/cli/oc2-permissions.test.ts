@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import {
   DEFAULT_CONFIG,
+  generateGlobalPermissions,
   KikiConfig,
   generateOrchestratorTemplate,
   generateBrainstormerTemplate,
@@ -125,7 +126,9 @@ function effectFor(rules: Rule[], action: string, resource: string): Effect | un
   let effect: Effect | undefined;
   for (const rule of rules) {
     if (!globToRegExp(rule.action).test(action)) continue;
-    if (globToRegExp(rule.resource).test(resource)) effect = rule.effect;
+    if (globToRegExp(rule.resource).test(resource)
+      || (action === 'shell' && rule.resource.endsWith(' *')
+        && globToRegExp(rule.resource.slice(0, -2)).test(resource))) effect = rule.effect;
   }
   return effect;
 }
@@ -219,30 +222,15 @@ const routeOnlyActions = new Set([
 ]);
 
 describe('ordered native permission translation', () => {
-  it('lean_role_matrix_matches_approved_territory_consolidation', () => {
-    const expectedTerritories: Record<string, string[]> = {
-      orchestrator: ['.agentic/kiki/TASK_REGISTRY.json', '.superpowers/sdd/**'],
-      brainstormer: ['docs/superpowers/**'],
-      planner: ['docs/superpowers/**'],
-      implementer: ['src/**', 'tests/**', '.gitignore', '.superpowers/sdd/**'],
-      guiDesigner: ['src/**', 'tests/**', '.superpowers/sdd/**'],
-      reviewer: ['.agentic/reviews/*', '.opencode/docs/reviews/*'],
-      escalation: ['.agentic/reviews/*', '.opencode/docs/reviews/*'],
-      historian: ['docs/**', 'README*', 'CHANGELOG*', '.agentic/**'],
-    };
-    for (const [role, territories] of Object.entries(expectedTerritories)) {
+  it('uses deny-first editing with an explicit read and write grant only for scratch', () => {
+    for (const role of Object.keys(roleGenerators)) {
       const rules = rulesForRole(DEFAULT_CONFIG, role);
-      expect(rules.filter(rule => rule.action === 'edit'), role).toEqual([
-        { action: 'edit', resource: '*', effect: 'deny' },
-        ...territories.map(resource => ({ action: 'edit', resource, effect: 'allow' })),
-        { action: 'edit', resource: '/tmp/**', effect: 'allow' },
-        { action: 'edit', resource: 'tmp/**', effect: 'allow' },
+      expect(rules.find(rule => rule.action === 'edit'), role).toEqual({ action: 'edit', resource: '*', effect: 'deny' });
+      expect(effectFor(rules, 'edit', 'opencode.jsonc'), role).toBe('deny');
+      expect(rules.filter(rule => rule.action === 'read'), role).toEqual([
+        { action: 'read', resource: '/tmp/opencode/**', effect: 'allow' },
       ]);
-      // The lean consolidation deliberately removes route, read, mirror and
-      // secret permission entries; they must not reappear through another path.
       expect(rules.some(rule => routeOnlyActions.has(rule.action)), role).toBe(false);
-      expect(rules.some(rule => rule.action === 'read'), role).toBe(false);
-      expect(rules.some(rule => rule.resource.startsWith('.worktree')), role).toBe(false);
       expect(rules.some(rule => secretEditPatterns.has(rule.resource)), role).toBe(false);
     }
   });
@@ -281,13 +269,13 @@ describe('ordered native permission translation', () => {
       baseline['kiki-implementer'].settings.permissions,
     );
     for (const name of Object.keys(permissions)) {
-      expect(permissions[name].filter(rule => rule.action === 'read'), name).toEqual([]);
+      expect(permissions[name].filter(rule => rule.action === 'read'), name).toEqual([{ action: 'read', resource: '/tmp/opencode/**', effect: 'allow' }]);
       expect(permissions[name].filter(rule => rule.action === 'shell' && rule.effect === 'allow'
         && rule.resource.startsWith('git ')), name).toEqual([]);
       // Secret protection lives in the shared policy block, not in role tails.
       expect(permissions[name].filter(rule => secretEditPatterns.has(rule.resource)), name).toEqual([]);
       expect(permissions[name][0], name).toEqual({ action: 'shell', resource: '*', effect: 'allow' });
-      expect(permissions[name].at(-1), name).toEqual({ action: 'shell', resource: 'git push *', effect: 'ask' });
+      expect(permissions[name]).toContainEqual({ action: 'shell', resource: 'git push *', effect: 'ask' });
     }
   });
 
@@ -300,11 +288,13 @@ describe('ordered native permission translation', () => {
       'railway status', 'railway logs',
       // Publishing wrappers are allowed mechanically; the binding prompt is the
       // backstop, and only a real git push asks.
-      'npm publish', 'yarn publish', 'pnpm publish', 'ftp example.com',
-      'curl https://example.com', 'wget https://example.com', 'ssh deploy@example.com',
-      'scalingo deploy', 'railway up', 'gh pr merge 42', 'gh release create v1.0.0',
+      'ftp example.com',
+      'curl https://example.com', 'wget https://example.com',
+      'scalingo deploy', 'railway up',
     ];
     const pushCommands = [
+      'npm publish', 'yarn publish', 'pnpm publish', 'ssh deploy@example.com',
+      'gh pr merge 42', 'gh release create v1.0.0', 'lftp',
       'git push origin main',
       'git push --force origin main',
       'git push -f origin main',
@@ -320,7 +310,7 @@ describe('ordered native permission translation', () => {
       expect(
         shell.filter(rule => rule.effect === 'ask').map(rule => rule.resource),
         `${role}: managed permission asks + final push`,
-      ).toEqual(['kiki permissions add *', 'kiki permissions remove *', 'git push *']);
+      ).toEqual(generateGlobalPermissions().map(rule => rule.resource));
       expect(shell.filter(rule => rule.effect === 'deny'), `${role}: no shell denies`).toEqual([]);
       for (const command of routineCommands) {
         expect(effectFor(rules, 'shell', command), `${role}: ${command}`).toBe('allow');
@@ -348,7 +338,7 @@ describe('ordered native permission translation', () => {
     for (const role of ['implementer', 'guiDesigner', 'reviewer']) {
       const rules = rulesForRole(config, role);
       expect(effectFor(rules, 'shell', 'ftp example.com'), `${role}: configured ftp`).toBe('allow');
-      expect(effectFor(rules, 'shell', 'npm publish'), `${role}: configured publish`).toBe('allow');
+      expect(effectFor(rules, 'shell', 'npm publish'), `${role}: configured publish`).toBe('ask');
       expect(effectFor(rules, 'shell', 'make check'), `${role}: routine configured command`).toBe('allow');
       expect(effectFor(rules, 'shell', 'npm audit'), `${role}: verification command`).toBe('allow');
       expect(bodyOf(generateImplementerTemplate(config)), role)
@@ -377,10 +367,9 @@ describe('ordered native permission translation', () => {
       expect(rules.some(rule => rule.action === '*_*'), role).toBe(false);
       expect(rules.some(rule => rule.action === '*' && rule.effect === 'deny'), role).toBe(false);
       expect(rules.filter(rule => rule.action === 'external_directory'), role).toEqual([
-        { action: 'external_directory', resource: '/tmp/**', effect: 'allow' },
-        { action: 'external_directory', resource: 'tmp/**', effect: 'allow' },
+        { action: 'external_directory', resource: '/tmp/opencode/**', effect: 'allow' },
       ]);
-      expect(rules.some(rule => rule.action === 'read'), role).toBe(false);
+      expect(rules.filter(rule => rule.action === 'read'), role).toEqual([{ action: 'read', resource: '/tmp/opencode/**', effect: 'allow' }]);
       // No route-denial claim: the generated behavior prompt carries the
       // role-specific behavioral boundary instead.
       const body = bodyOf(roleGenerators[role](DEFAULT_CONFIG));

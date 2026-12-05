@@ -103,7 +103,7 @@ CUSTOM REVIEWER SENTINEL
     );
     expect(prompt).toContain('## Project configuration');
     expect(prompt.split('## Kiki baseline behavior (v1)').length - 1).toBe(1);
-    expect(prompt.split('## Kiki managed permission requests (v1)').length - 1).toBe(1);
+    expect(prompt).not.toContain('## Kiki managed permission requests (v1)');
 
     expect(settings.description).toBe('Custom planner');
     expect(settings.mode).toBe('subagent');
@@ -377,7 +377,7 @@ Old managed content.
     expect(prompt).toContain('Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.');
   });
 
-  it('reconciles_one_conflicting_permission_request_section', () => {
+  it('preserves_a_custom_legacy_permission_request_section', () => {
     const custom = `---
 description: Custom reviewer
 mode: subagent
@@ -397,7 +397,7 @@ Different managed text.
     );
     const { prompt } = parseAgent(result.content, 'kiki-reviewer');
     expect(prompt).toContain('CUSTOM PERMISSION BODY');
-    expect(prompt).not.toContain('Different managed text.');
+    expect(prompt).toContain('Different managed text.');
     expect(prompt.split('## Kiki managed permission requests (v1)').length - 1).toBe(1);
   });
 
@@ -471,7 +471,7 @@ KEEP RECONCILE SENTINEL
     expect(result.content).not.toBe(custom);
     const { prompt } = parseAgent(result.content, 'kiki-reviewer');
     expect(prompt).toContain('## Kiki baseline behavior (v1)');
-    expect(prompt).toContain('## Kiki managed permission requests (v1)');
+    expect(prompt).not.toContain('## Kiki managed permission requests (v1)');
     expect(prompt).toContain('KEEP RECONCILE SENTINEL');
     expect(printed.join('\n')).toContain('managed safety sections reconciled');
   });

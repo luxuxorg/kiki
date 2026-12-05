@@ -10,7 +10,6 @@ import {
 } from './fixtures/oc2-provider';
 import { DEFAULT_CONFIG, generateAgentPermissions } from '../../src/cli/config';
 import { parseAgent } from '../../src/cli/opencode-config';
-import { projectPermissionRules } from '../../src/cli/oc2-permissions';
 import type { PermissionRule } from '../../src/cli/opencode-config';
 
 const AGENTS = [
@@ -46,7 +45,9 @@ function effect(rules: PermissionRule[], action: string, resource: string) {
   let result: PermissionRule['effect'] | undefined;
   for (const rule of rules) {
     if (!globToRegExp(rule.action).test(action)) continue;
-    if (globToRegExp(rule.resource).test(resource)) result = rule.effect;
+    if (globToRegExp(rule.resource).test(resource)
+      || (action === 'shell' && rule.resource.endsWith(' *')
+        && globToRegExp(rule.resource.slice(0, -2)).test(resource))) result = rule.effect;
   }
   return result;
 }
@@ -99,10 +100,9 @@ describe.skipIf(!hasOC2Binary())('single-source permissions on the real binary',
       for (const name of AGENTS) {
         const agent = effective.find(entry => entry.id === name)!;
         const rules = agent.permissions as PermissionRule[];
-        // The lean role arrays carry no read, route or secret permissions; the
-        // real binary may append its own built-in defaults after them.
-        expect(canonical[name].some(rule => rule.action === 'read'), `${name}: no read grants`).toBe(false);
-        expect(canonical[name].some(rule => rule.resource.startsWith('.worktree')), `${name}: no mirrors`).toBe(false);
+        expect(canonical[name].filter(rule => rule.action === 'read'), `${name}: only scratch read`)
+          .toEqual([{ action: 'read', resource: '/tmp/opencode/**', effect: 'allow' }]);
+        expect(canonical[name].some(rule => rule.resource === '.worktrees/**'), `${name}: no blanket worktree grant`).toBe(false);
         const gitAllows = rules
           .filter(rule => rule.action === 'shell' && rule.effect === 'allow' && rule.resource.startsWith('git '))
           .map(rule => rule.resource);
@@ -110,7 +110,7 @@ describe.skipIf(!hasOC2Binary())('single-source permissions on the real binary',
         expect(effect(rules, 'shell', 'git push origin main'), `${name}: publishing ask`).toBe('ask');
         // Force push is now an ask, not a hard deny.
         expect(effect(rules, 'shell', 'git push --force origin main'), `${name}: force push ask`).toBe('ask');
-        expect(effect(rules, 'shell', 'npm publish'), `${name}: publishing wrapper allowed`).toBe('allow');
+        expect(effect(rules, 'shell', 'npm publish'), `${name}: package publishing asks`).toBe('ask');
       }
       console.info(`[single-source] observed OpenCode ${observedOC2Version(binary)}`);
     } finally {
@@ -189,15 +189,15 @@ describe.skipIf(!hasOC2Binary())('single-source permissions on the real binary',
     }
   }, 120_000);
 
-  it('all_roles_policy_decisions and kiki_written_additions_preserve_protected_policy', async () => {
+  it('installed baseline and native project additions preserve protected policy', async () => {
     const fixture = createOC2Fixture(requireOC2Binary());
     const provider = await startFixtureProvider(request => {
       if (request.model === 'fixture-title') return { type: 'text', text: 'Single source title' };
       if (request.model !== 'fixture-single') return { type: 'text', text: 'Fixture reply' };
       const results = request.messages.filter(message => message.role === 'tool').length;
       const calls = [
-        { tool: 'edit', arguments: { path: 'scripts/run.sh', oldString: 'old', newString: 'new' } },
-        { tool: 'edit', arguments: { path: 'scripts/.env', oldString: 'old', newString: 'new' } },
+        { tool: 'edit', arguments: { path: 'maintenance/run.sh', oldString: 'old', newString: 'new' } },
+        { tool: 'edit', arguments: { path: 'maintenance/.env', oldString: 'old', newString: 'new' } },
         { tool: 'edit', arguments: { path: 'src/.env', oldString: 'old', newString: 'new' } },
         { tool: 'shell', arguments: { command: 'git push origin main' } },
         { tool: 'shell', arguments: { command: 'echo routine-probe' } },
@@ -209,16 +209,10 @@ describe.skipIf(!hasOC2Binary())('single-source permissions on the real binary',
     });
     try {
       expect(fixture.runCli(['install']).status).toBe(0);
-      const canonical = generateAgentPermissions(DEFAULT_CONFIG)['kiki-implementer'];
-      const validated = projectPermissionRules(
-        [{ action: 'edit', resource: 'scripts/**', effect: 'allow' }], canonical);
-      expect(validated.ok).toBe(true);
-      if (!validated.ok) return;
-
-      mkdirSync(join(fixture.project, 'scripts'), { recursive: true });
+      mkdirSync(join(fixture.project, 'maintenance'), { recursive: true });
       mkdirSync(join(fixture.project, 'src'), { recursive: true });
-      writeFileSync(join(fixture.project, 'scripts/run.sh'), 'old\n');
-      writeFileSync(join(fixture.project, 'scripts/.env'), 'old\n');
+      writeFileSync(join(fixture.project, 'maintenance/run.sh'), 'old\n');
+      writeFileSync(join(fixture.project, 'maintenance/.env'), 'old\n');
       writeFileSync(join(fixture.project, 'src/.env'), 'old\n');
 
       // Stub git so a publishing regression could not leave the fixture or
@@ -239,10 +233,14 @@ describe.skipIf(!hasOC2Binary())('single-source permissions on the real binary',
         mode: 'primary',
         description: 'single source probe',
         model: { providerID: 'kiki-fixture', model: 'fixture-single' },
-        // The effective Kiki-written array: canonical baseline then additions.
-        permissions: [...canonical, ...validated.rules],
+        permissions: global.agents['kiki-implementer'].permissions,
       };
       writeFileSync(fixture.globalFile, `${JSON.stringify(global, null, 2)}\n`);
+      writeFileSync(join(fixture.project, 'opencode.jsonc'), JSON.stringify({
+        agents: {
+          'single-source-probe': { permissions: [{ action: 'edit', resource: 'maintenance/**', effect: 'allow' }] },
+        },
+      }));
 
       const run = await fixture.runAsync(
         ['run', '--standalone', '--format', 'json', '--agent', 'single-source-probe', 'Run probe'],
@@ -256,13 +254,13 @@ describe.skipIf(!hasOC2Binary())('single-source permissions on the real binary',
       expect(edits[0].state.status, 'ordinary addition past the fallback').toBe('completed');
       expect(String(edits[0].state.output)).toContain('Edited');
       expect(edits[1].state.status, 'secret descendant in added directory').toBe('error');
-      expect(String(edits[1].state.error)).toMatch(/permission|denied|not available/i);
+      expect(String(edits[1].state.error)).toMatch(/blocked by configuration policy/i);
       expect(edits[2].state.status, 'secret under canonical source').toBe('error');
       expect(shells[0].state.status, 'publishing route asks').toBe('error');
       expect(String(shells[0].state.error)).toMatch(/cannot ask|permission|rejected/i);
       expect(existsSync(counter), 'no publishing stub invocation').toBe(false);
       expect(shells[1].state.status, 'routine local work').toBe('completed');
-      expect(readFileSync(join(fixture.project, 'scripts/.env'), 'utf8')).toBe('old\n');
+      expect(readFileSync(join(fixture.project, 'maintenance/.env'), 'utf8')).toBe('old\n');
       expect(readFileSync(join(fixture.project, 'src/.env'), 'utf8')).toBe('old\n');
     } finally {
       await provider.stop();

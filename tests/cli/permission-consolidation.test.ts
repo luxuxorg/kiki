@@ -13,7 +13,7 @@ import type { PermissionRule } from '../../src/cli/opencode-config';
 const canonical = generateAgentPermissions(DEFAULT_CONFIG);
 const baseline = canonical['kiki-implementer'];
 const { prefix, tail } = splitSecretTail(baseline);
-const scriptsGrant: PermissionRule = { action: 'edit', resource: 'scripts/**', effect: 'allow' };
+const scriptsGrant: PermissionRule = { action: 'edit', resource: 'extra-tools/**', effect: 'allow' };
 
 function source(file: string, rules: PermissionRule[]): PermissionSource {
   return { file, rules };
@@ -24,6 +24,15 @@ function keyOf(rule: PermissionRule): string {
 }
 
 describe('permission source classification', () => {
+  it('discards the retired generated grants from the last v3 baseline for all roles', () => {
+    const installed: Record<string, PermissionRule[]> = JSON.parse(readFileSync(
+      new URL('../fixtures/kiki-permission-baseline-77c627f.json', import.meta.url), 'utf8',
+    ));
+    for (const [agent, rules] of Object.entries(installed)) {
+      expect(classifyPermissionSources(agent, canonical[agent], [source('v3.jsonc', rules)]).customs, agent)
+        .toEqual([]);
+    }
+  });
   it('classifies an exact canonical array as generated', () => {
     const result = classifyPermissionSources('kiki-implementer', baseline, [source('global', baseline)]);
     expect(result.customs).toEqual([]);
@@ -179,13 +188,16 @@ describe('permission source classification', () => {
     const fixture = JSON.parse(
       readFileSync(new URL('../fixtures/kiki-permission-history.json', import.meta.url), 'utf8'),
     ) as { agents: Record<string, PermissionRule[][]> };
-    expect(fixture.agents).toEqual(HISTORICAL_GENERATED_SEQUENCES);
+    const last = JSON.parse(readFileSync(new URL('../fixtures/kiki-permission-baseline-77c627f.json', import.meta.url), 'utf8')) as Record<string, PermissionRule[]>;
+    for (const [agent, sequences] of Object.entries(fixture.agents)) {
+      expect(HISTORICAL_GENERATED_SEQUENCES[agent]).toEqual([...sequences, last[agent]]);
+    }
   });
 
   it('recognises each exact historical and current global markdown shape as generated', () => {
     expect(Object.keys(HISTORICAL_GENERATED_SEQUENCES).sort()).toEqual(Object.keys(canonical).sort());
     for (const [agent, sequences] of Object.entries(HISTORICAL_GENERATED_SEQUENCES)) {
-      expect(sequences, agent).toHaveLength(3);
+      expect(sequences, agent).toHaveLength(4);
       for (const sequence of sequences) {
         const result = classifyPermissionSources(agent, canonical[agent], [
           { file: `/home/lutz/.config/opencode/agents/${agent}.md`, rules: sequence },

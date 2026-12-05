@@ -121,34 +121,38 @@ export const SECRET_GLOBS = [
 // implementer (task reports), the gui-designer that reuses its builder, and the
 // orchestrator (ledger and briefs). This is a permanent narrow grant.
 const SDD_WORKSPACE_GLOB = '.superpowers/sdd/**';
-const REVIEW_EDIT_GLOBS = ['.agentic/reviews/*', '.opencode/docs/reviews/*'];
-const GIT_PUSH_ASK = { action: 'shell', resource: 'git push *', effect: 'ask' };
+const REVIEW_EDIT_GLOBS = ['.agentic/reviews/**'];
+const OUTBOUND_COMMANDS = [
+    'git push *', 'git -C * push *', 'git -c * push *',
+    'lftp *', 'ssh *', 'scp *', 'sftp *', 'rsync *',
+    'npm publish *', 'pnpm publish *', 'yarn publish *', 'bun publish *',
+    'gh release *', 'gh pr create *', 'gh pr merge *', 'gh pr close *', 'gh pr edit *',
+    'gh repo create *', 'gh repo delete *', 'gh repo edit *',
+];
 // Targeted /tmp access for every role: edit grants cover writes, and the
 // external-directory grants cover reads and writes through file tools outside
 // the project. This is intentionally narrow: no broad external-directory or
 // read-all grants are added.
 const TMP_GRANTS = [
-    allow('edit', '/tmp/**'),
-    allow('edit', 'tmp/**'),
-    allow('external_directory', '/tmp/**'),
-    allow('external_directory', 'tmp/**'),
+    allow('read', '/tmp/opencode/**'),
+    allow('edit', '/tmp/opencode/**'),
+    allow('external_directory', '/tmp/opencode/**'),
 ];
 /**
  * The lean role bracket. Order is part of the contract: routine shell work is
- * allowed, the two permission-mutation asks follow it, the broad edit deny opens
+ * allowed, the broad edit deny precedes
  * the file scope, the role territories grant only that role's workspace, the
- * targeted /tmp grants restore scratch access, and the per-role push ask is the
- * last line (a top-level ask alone does not bind a role with its own rules).
+ * targeted scratch grants precede the outbound asks, which end every role
+ * (a top-level ask alone does not bind a role with its own broad shell allow).
  */
-function leanRoleRules(territories) {
+function leanRoleRules(territories, exclusions = []) {
     return [
         allow('shell', '*'),
-        { action: 'shell', resource: 'kiki permissions add *', effect: 'ask' },
-        { action: 'shell', resource: 'kiki permissions remove *', effect: 'ask' },
         deny('edit', '*'),
         ...territories.map(resource => allow('edit', resource)),
+        ...exclusions.map(resource => deny('edit', resource)),
         ...TMP_GRANTS,
-        { ...GIT_PUSH_ASK },
+        ...generateGlobalPermissions(),
     ];
 }
 /**
@@ -158,26 +162,32 @@ function leanRoleRules(territories) {
  */
 export function generateAgentPermissions(config = DEFAULT_CONFIG) {
     const p = config.paths;
+    const builderFiles = [
+        dirGlob(p.source), dirGlob(p.tests), 'package.json', 'package-lock.json',
+        'pnpm-lock.yaml', 'yarn.lock', 'bun.lock*', 'scripts/**', 'tsconfig*.json',
+        'eslint.config.*', 'vitest.config.*', '.gitignore', '.npmignore',
+        '.editorconfig', '.github/**', SDD_WORKSPACE_GLOB,
+    ];
+    const builderWorktreeFiles = builderFiles.map(resource => `.worktrees/*/${resource}`);
+    // OpenCode's `*` spans slashes, so nested directories with builder names
+    // must not open explicitly protected artifacts in a worktree.
+    const protectedWorktreeFiles = [
+        dirGlob(p.docs), dirGlob(p.superpowers), p.taskRegistry, '.agentic/**', '.opencode/**',
+    ].map(resource => `.worktrees/*/${resource}`);
     return {
         'kiki-orchestrator': leanRoleRules([p.taskRegistry, SDD_WORKSPACE_GLOB]),
         'kiki-brainstormer': leanRoleRules([dirGlob(p.superpowers)]),
         'kiki-planner': leanRoleRules([dirGlob(p.superpowers)]),
-        'kiki-implementer': leanRoleRules([
-            dirGlob(p.source), dirGlob(p.tests), '.gitignore', SDD_WORKSPACE_GLOB,
-        ]),
-        'kiki-gui-designer': leanRoleRules([
-            dirGlob(p.source), dirGlob(p.tests), SDD_WORKSPACE_GLOB,
-        ]),
+        'kiki-implementer': leanRoleRules([...builderFiles, ...builderWorktreeFiles], protectedWorktreeFiles),
+        'kiki-gui-designer': leanRoleRules([...builderFiles, ...builderWorktreeFiles], protectedWorktreeFiles),
         'kiki-reviewer': leanRoleRules(REVIEW_EDIT_GLOBS),
         'kiki-escalation': leanRoleRules(REVIEW_EDIT_GLOBS),
-        'kiki-historian': leanRoleRules([
-            dirGlob(p.docs), fileGlob(p.readme), fileGlob(p.changelog), '.agentic/**',
-        ]),
+        'kiki-historian': leanRoleRules([dirGlob(p.docs), fileGlob(p.readme), fileGlob(p.changelog)], [dirGlob(p.superpowers)]),
     };
 }
-/** The one generated top-level permissions entry; it reaches every agent. */
+/** Shared outbound asks; Kiki roles also append them after their shell allow. */
 export function generateGlobalPermissions() {
-    return [{ ...GIT_PUSH_ASK }];
+    return OUTBOUND_COMMANDS.map(resource => ({ action: 'shell', resource, effect: 'ask' }));
 }
 /**
  * The shared secret policy block. Policies are checked after every permission
@@ -199,6 +209,7 @@ const PERMISSION_BLOCK_PROMPT = 'Behavioral rule: Do not circumvent publishing/D
 // Exact previous generated consent line. Only this literal is refreshed; a
 // user-edited consent paragraph keeps its own wording (never overwrite).
 const LEGACY_PERMISSION_BLOCK_PROMPT = 'Do not circumvent publishing-route approval via scripts, wrappers, alternate tools, APIs, or delegation. Request approval for the intended publishing operation. If approval is rejected, do not retry or work around it; report PERMISSION_BLOCKED: <command> and stop.';
+const ROLE_SCOPE_PROMPT = 'On a role boundary, report the artifact and owning role rather than asking for more rights or using another tool. The orchestrator routes plan defects to the planner. When an operation has native OpenCode approval, invoke the intended tool and let OpenCode ask; do not request the same approval in chat.';
 const BASELINE_BEHAVIOR_HEADING = '## Kiki baseline behavior (v1)';
 const WORKTREE_BEHAVIOR_SENTENCE = 'Die Regeln aus Main gelten auch im Worktree.';
 function behaviorToolLine(agent) {
@@ -218,6 +229,9 @@ function baselineBehaviorSection(agent, eol) {
         BASELINE_BEHAVIOR_HEADING,
         WORKTREE_BEHAVIOR_SENTENCE,
         behaviorToolLine(agent),
+        'Do not create or modify automations. Automations are human-managed; tell the user if the task needs one.',
+        ROLE_SCOPE_PROMPT,
+        'Create worktrees through OpenCode. Write project review reports in the main checkout.',
     ].join(`${eol}${eol}`);
 }
 function insertBeforePermissionTail(prompt, fragment, eol) {
@@ -278,33 +292,23 @@ export function withBaselineBehaviorPrompt(prompt, agent) {
     return result;
 }
 const PERMISSION_REQUEST_HEADING = '## Kiki managed permission requests (v1)';
-/**
- * Narrow, additive permission-request exception. It is delivered by the
- * reviewed generator and the normal backed-up update transaction; the
- * permissions CLI never edits prompts or markdown. The heading is a managed
- * marker: one exact fragment at the end is an idempotent no-op, one conflicting
- * section is replaced by the generated fragment, and a duplicate managed
- * heading fails preflight.
- */
+/** Exact v3 fragment retained only to migrate existing prompts. */
 export const PERMISSION_REQUEST_FRAGMENT = `${PERMISSION_REQUEST_HEADING}
 
 This narrow exception limits older “do not run commands” and “do not change permissions” wording only for requesting additional file or directory rights for your own role; it grants no general command rights. Use only the canonical native-ask CLI \`kiki permissions add <literal-resource> --agent <your-role> --action read|edit --apply\`, within the project scope the validator permits; a human must approve the native permission ask. Never self-authorize, edit global policy, edit raw config, or use wrappers, alternate tools, scripts or delegation to obtain rights. A rejected ask or \`PERMISSION_BLOCKED\` stops immediately: do not retry or work around it.`;
-export function withPermissionRequestPrompt(prompt) {
-    const headings = prompt.match(/^## Kiki managed permission requests \(v1\)$/gm) ?? [];
-    const eol = prompt.includes('\r\n') ? '\r\n' : '\n';
-    const fragment = PERMISSION_REQUEST_FRAGMENT.split('\n').join(eol);
-    if (headings.length === 0) {
-        const separator = !prompt ? '' : prompt.endsWith(eol + eol) ? '' : prompt.endsWith(eol) ? eol : eol + eol;
-        return `${prompt}${separator}${fragment}${eol}`;
+export function withoutRetiredPermissionRequest(prompt, report) {
+    const headings = [...prompt.matchAll(/^## Kiki managed permission requests \(v1\)\r?$/gm)];
+    if (headings.length === 0)
+        return prompt;
+    const start = headings[0].index;
+    const afterHeading = start + PERMISSION_REQUEST_HEADING.length;
+    const next = prompt.slice(afterHeading).search(/^## /m);
+    const end = next < 0 ? prompt.length : afterHeading + next;
+    if (headings.length !== 1 || prompt.slice(start, end).replace(/\r\n/g, '\n').trimEnd() !== PERMISSION_REQUEST_FRAGMENT) {
+        report();
+        return prompt;
     }
-    if (headings.length === 1) {
-        const index = prompt.search(/^## Kiki managed permission requests \(v1\)$/m);
-        const tail = prompt.slice(index);
-        if (tail.replace(/\r\n/g, '\n').trimEnd() === PERMISSION_REQUEST_FRAGMENT.trimEnd())
-            return prompt;
-        return replaceManagedSection(prompt, PERMISSION_REQUEST_HEADING, fragment, eol);
-    }
-    throw new Error('Duplicate managed permission request sections; refusing to overwrite prompt text.');
+    return prompt.slice(0, start) + prompt.slice(end);
 }
 // Every generated agent prompt carries this exact fixed baseline. It is a
 // literal, deliberately not derived from the active project's alignment.json
@@ -348,11 +352,11 @@ Do not silently retry, do not work around the blocker, and do not edit the spec 
 
 ## Change Safety
 - Before starting, record the current project state:
-  1. Run \`git diff > /tmp/kiki-tracked-before.patch\` to capture tracked changes.
-  2. Run \`git ls-files --others --exclude-standard > /tmp/kiki-untracked-before.txt\` to capture existing untracked files.
+  1. Use \`mktemp -d /tmp/opencode/kiki-XXXXXX\` for this run's scratch directory.
+  2. Capture \`git diff\` and \`git ls-files --others --exclude-standard\` there as \`tracked-before.patch\` and \`untracked-before.txt\`.
 - Do NOT use \`git clean -fd\` at any point — it could delete user files.
 - If build, test, lint, or security still fails and you cannot fix it within this task, stop and report BLOCKED; do not start another autonomous retry loop, do not run a blanket checkout or reset, and preserve existing and user changes. Use the pre-change inventory to remove only new untracked files you created.
-- On success, you may delete \`/tmp/kiki-tracked-before.patch\` and \`/tmp/kiki-untracked-before.txt\`.`;
+- On success, you may delete those two scratch files.`;
 }
 function buildHistorianResponsibilities(p) {
     const lines = [
@@ -372,7 +376,7 @@ function buildHistorianResponsibilities(p) {
 }
 export function generateOrchestratorTemplate(config) {
     const p = config.paths;
-    return withBaselineBehaviorPrompt(withPermissionRequestPrompt(`---
+    return withBaselineBehaviorPrompt(`---
 description: Kiki Orchestrator — routes the superpowers pipeline
 mode: primary
 ---
@@ -445,7 +449,8 @@ Terminal dispatch outcomes are never retried with the same prompt:
 When a builder reports BLOCKED with \`Blocker:\`, \`Tried:\`, \`Need:\`, route by type; never blindly resend the same BLOCKED prompt:
 - Missing context → supply it.
 - Plan ambiguity or plan bug → dispatch \`kiki-planner\`, then the reviewer loop. A mechanical revision needs no new review.
-- Permission, credential, or product decision → stop and ask the user.
+- Another role owns the artifact → route to that role, without requesting additional rights.
+- Native approval pending → let OpenCode present and resolve it. Ask the user only for a decision they can act on, such as a missing credential or genuine scope choice.
 - Technical deadlock → the one-escalation limit above.
 
 ## Escalation Recommendations
@@ -477,11 +482,11 @@ Present the escalation recommendation to the user before doing anything; nothing
 ${PERMISSION_BLOCK_PROMPT}
 
 ${ALIGNMENT_GUARDRAIL_PROMPT}
-`), 'kiki-orchestrator');
+`, 'kiki-orchestrator');
 }
 export function generateBrainstormerTemplate(config) {
     const p = config.paths;
-    return withBaselineBehaviorPrompt(withPermissionRequestPrompt(`---
+    return withBaselineBehaviorPrompt(`---
 description: Kiki Brainstormer — produces design specs via superpowers brainstorming
 mode: subagent
 ---
@@ -503,11 +508,11 @@ No extra section, catalog or waiver format is required; the analysis lives where
 ${PERMISSION_BLOCK_PROMPT}
 
 ${ALIGNMENT_GUARDRAIL_PROMPT}
-`), 'kiki-brainstormer');
+`, 'kiki-brainstormer');
 }
 export function generatePlannerTemplate(config) {
     const p = config.paths;
-    return withBaselineBehaviorPrompt(withPermissionRequestPrompt(`---
+    return withBaselineBehaviorPrompt(`---
 description: Kiki Planner — writes implementation plans via superpowers writing-plans
 mode: subagent
 ---
@@ -544,10 +549,10 @@ Example:
 ${PERMISSION_BLOCK_PROMPT}
 
 ${ALIGNMENT_GUARDRAIL_PROMPT}
-`), 'kiki-planner');
+`, 'kiki-planner');
 }
 export function generateImplementerTemplate(config) {
-    return withBaselineBehaviorPrompt(withPermissionRequestPrompt(`---
+    return withBaselineBehaviorPrompt(`---
 description: Kiki Implementer — writes code and tests per approved plan
 mode: subagent
 ---
@@ -567,10 +572,10 @@ ${buildBuilderHandoffPrompt(config.commands)}
 ${PERMISSION_BLOCK_PROMPT}
 
 ${ALIGNMENT_GUARDRAIL_PROMPT}
-`), 'kiki-implementer');
+`, 'kiki-implementer');
 }
 export function generateGuiDesignerTemplate(config) {
-    return withBaselineBehaviorPrompt(withPermissionRequestPrompt(`---
+    return withBaselineBehaviorPrompt(`---
 description: Kiki GUI Designer — UI/UX design + implementation via superpowers skills
 mode: subagent
 ---
@@ -585,10 +590,10 @@ ${buildBuilderHandoffPrompt(config.commands)}
 ${PERMISSION_BLOCK_PROMPT}
 
 ${ALIGNMENT_GUARDRAIL_PROMPT}
-`), 'kiki-gui-designer');
+`, 'kiki-gui-designer');
 }
 export function generateReviewerTemplate(_config) {
-    return withBaselineBehaviorPrompt(withPermissionRequestPrompt(`---
+    return withBaselineBehaviorPrompt(`---
 description: Kiki Reviewer — read-only code and security review
 mode: subagent
 ---
@@ -632,10 +637,10 @@ Verdict: PASS | PASS_WITH_NOTES | FAIL
 ${PERMISSION_BLOCK_PROMPT}
 
 ${ALIGNMENT_GUARDRAIL_PROMPT}
-`), 'kiki-reviewer');
+`, 'kiki-reviewer');
 }
 export function generateEscalationTemplate(_config) {
-    return withBaselineBehaviorPrompt(withPermissionRequestPrompt(`---
+    return withBaselineBehaviorPrompt(`---
 description: Kiki Escalation — diagnoses failures and recommends next steps
 mode: subagent
 ---
@@ -647,9 +652,9 @@ Read both review reports (plan review and code review), the actual diff, and the
 ## Instructions
 1. **Load the \`systematic-debugging\` superpowers skill** and follow it **inline**.
 2. Do the work yourself; do not dispatch the skill to another subagent.
-3. You may reproduce the failure by running build, test, lint, and read-only git commands in the current tree. When the case justifies the extra tokens, you may create and use a scratch copy under \`/tmp/opencode\` through routine shell and the existing external-directory access; never use the edit tool for it.
-4. Write exactly one escalation report, plus at most one optional proposed patch left **unapplied**, and only into \`.agentic/reviews/*\` (your only edit grant).
-5. Do not edit source or any other file, do not publish, perform remote writes, or change permissions. These are prompt-level restrictions, not mechanical permission denial: the shell baseline still allows routine local commands, so the transcript is the backstop. The edit grant limited to \`.agentic/reviews/*\` is the one mechanical restriction.
+3. You may reproduce the failure by running build, test, lint, and read-only git commands in the current tree. When useful, create a run-owned scratch copy under \`/tmp/opencode\`.
+4. Write exactly one escalation report, plus at most one optional proposed patch left **unapplied**, and only into \`.agentic/reviews/*\`.
+5. Do not edit project source or files outside the report directory. Do not publish, perform remote writes, or change permissions. File-tool writes are limited to reports and scratch; the role restrictions also apply to your shell use.
 6. Diagnose; do not apply or publish fixes. An approved patch is applied by the implementer through the normal review loop.
 
 ## Recommendations
@@ -666,12 +671,12 @@ Be honest and direct. Do not try to "save" a failing task.
 ${PERMISSION_BLOCK_PROMPT}
 
 ${ALIGNMENT_GUARDRAIL_PROMPT}
-`), 'kiki-escalation');
+`, 'kiki-escalation');
 }
 export function generateHistorianTemplate(config) {
     const responsibilities = buildHistorianResponsibilities(config.paths);
     const p = config.paths;
-    return withBaselineBehaviorPrompt(withPermissionRequestPrompt(`---
+    return withBaselineBehaviorPrompt(`---
 description: Kiki Historian — maintains project documentation, README and CHANGELOG
 mode: subagent
 ---
@@ -689,7 +694,7 @@ ${responsibilities}
 ${PERMISSION_BLOCK_PROMPT}
 
 ${ALIGNMENT_GUARDRAIL_PROMPT}
-`), 'kiki-historian');
+`, 'kiki-historian');
 }
 export function generateWorkflowTemplate(config) {
     const p = config.paths;
@@ -699,7 +704,7 @@ export function generateWorkflowTemplate(config) {
     if (p.knowledge)
         docExtras.push(`knowledge base in \`${p.knowledge}*\``);
     const docExtraStr = docExtras.length > 0 ? ', plus ' + docExtras.join(', ') : '';
-    return withPermissionRequestPrompt(`# Kiki Workflow
+    return `# Kiki Workflow
 
 This document describes the Kiki software engineering pipeline coordinated by the orchestrator agent. These loop controls are prompt-level guidance carried by the generated agent prompts: apart from the unchanged permission arrays they are not mechanically enforced, and the transcript remains the backstop.
 
@@ -811,7 +816,7 @@ Example:
 \`\`\`
 
 Use \`kiki doctor\` to check the installation. \`kiki reset --project .\` restores global agent defaults without deleting project work.
-`);
+`;
 }
 export function generateAllTemplates(config) {
     return {

@@ -189,7 +189,7 @@ describe('global installation CLI', () => {
     const { settings, prompt } = parseAgent(text, file);
     expect(prompt.startsWith(customBody)).toBe(true);
     expect(prompt).toContain('Keep this exact body.');
-    expect(prompt.split('## Kiki managed permission requests (v1)').length - 1).toBe(1);
+    expect(prompt).not.toContain('## Kiki managed permission requests (v1)');
     expect(settings).not.toHaveProperty('permissions');
     expect(settings.description).toBe('custom');
     expect(settings.mode).toBe('subagent');
@@ -199,12 +199,12 @@ describe('global installation CLI', () => {
     });
   });
 
-  it('fresh_and_existing_all_eight_roles_receive_exception', async () => {
+  it('fresh_and_existing_roles_receive_automation_guidance', async () => {
     await install([]);
     for (const name of AGENTS) {
       const file = join(global, 'agents', `${name}.md`);
       const { prompt } = parseAgent(readFileSync(file, 'utf8'), file);
-      expect(prompt.split('## Kiki managed permission requests (v1)').length - 1, name).toBe(1);
+      expect(prompt, name).toContain('Do not create or modify automations.');
     }
 
     const reviewerFile = join(global, 'agents', 'kiki-reviewer.md');
@@ -219,12 +219,12 @@ ${customBody}`);
     expect(settings.description).toBe('custom reviewer');
     expect(settings.mode).toBe('subagent');
     expect(prompt.startsWith(customBody)).toBe(true);
-    expect(prompt.split('## Kiki managed permission requests (v1)').length - 1).toBe(1);
+    expect(prompt).not.toContain('## Kiki managed permission requests (v1)');
     expect(prompt).toContain('Keep this prose unchanged.');
     for (const name of AGENTS) {
       const file = join(global, 'agents', `${name}.md`);
       const body = parseAgent(readFileSync(file, 'utf8'), file).prompt;
-      expect(body.split('## Kiki managed permission requests (v1)').length - 1, name).toBe(1);
+      expect(body, name).not.toContain('## Kiki managed permission requests (v1)');
     }
   });
 
@@ -251,7 +251,7 @@ ${customBody}`);
     "kiki-implementer": {
       "model": { "providerID": "custom", "model": "model" },
       "permissions": [
-        { "action": "edit", "resource": "scripts/**", "effect": "allow" }
+        { "action": "edit", "resource": "extra-tools/**", "effect": "allow" }
       ]
     }
   }
@@ -260,14 +260,14 @@ ${customBody}`);
 
     const after = readOpenCodeSettings(global, true);
     const canonical = generateAgentPermissions()['kiki-implementer'];
-    const custom: PermissionRule = { action: 'edit', resource: 'scripts/**', effect: 'allow' };
+    const custom: PermissionRule = { action: 'edit', resource: 'extra-tools/**', effect: 'allow' };
     expect(after.agents['kiki-implementer'].model)
       .toEqual({ providerID: 'custom', model: 'model' });
     expect(after.agents['kiki-implementer'].permissions).toContainEqual(custom);
-    // Lean output: preserved customs follow the canonical bracket.
+    // Preserve user additions before the native outbound boundary.
     const rules = after.agents['kiki-implementer'].permissions as PermissionRule[];
-    expect(rules.slice(0, canonical.length)).toEqual(canonical);
-    expect(rules.slice(canonical.length)).toEqual([custom]);
+    const tailLength = generateGlobalPermissions().length;
+    expect(rules).toEqual([...canonical.slice(0, -tailLength), custom, ...canonical.slice(-tailLength)]);
     expect(after.model).toBe('other/model');
     expect(after.plugins).toEqual(['other-plugin', currentPackageSpec()]);
     expect(after.permissions).toEqual(generateGlobalPermissions());

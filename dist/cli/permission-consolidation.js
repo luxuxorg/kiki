@@ -6886,6 +6886,33 @@ export const HISTORICAL_GENERATED_SEQUENCES = {
         ]
     ]
 };
+// Frozen last v3 baseline (77c627f); do not derive it from current defaults.
+// The captured arrays in tests/fixtures/kiki-permission-baseline-77c627f.json
+// verify that every retired rule is recognized on upgrade.
+const LAST_V3_TERRITORIES = {
+    'kiki-orchestrator': ['.agentic/kiki/TASK_REGISTRY.json', '.superpowers/sdd/**'],
+    'kiki-brainstormer': ['docs/superpowers/**'],
+    'kiki-planner': ['docs/superpowers/**'],
+    'kiki-implementer': ['src/**', 'tests/**', '.gitignore', '.superpowers/sdd/**'],
+    'kiki-gui-designer': ['src/**', 'tests/**', '.superpowers/sdd/**'],
+    'kiki-reviewer': ['.agentic/reviews/*', '.opencode/docs/reviews/*'],
+    'kiki-escalation': ['.agentic/reviews/*', '.opencode/docs/reviews/*'],
+    'kiki-historian': ['docs/**', 'README*', 'CHANGELOG*', '.agentic/**'],
+};
+for (const [agent, territories] of Object.entries(LAST_V3_TERRITORIES)) {
+    HISTORICAL_GENERATED_SEQUENCES[agent].push([
+        { action: 'shell', resource: '*', effect: 'allow' },
+        { action: 'shell', resource: 'kiki permissions add *', effect: 'ask' },
+        { action: 'shell', resource: 'kiki permissions remove *', effect: 'ask' },
+        { action: 'edit', resource: '*', effect: 'deny' },
+        ...territories.map((resource) => ({ action: 'edit', resource, effect: 'allow' })),
+        { action: 'edit', resource: '/tmp/**', effect: 'allow' },
+        { action: 'edit', resource: 'tmp/**', effect: 'allow' },
+        { action: 'external_directory', resource: '/tmp/**', effect: 'allow' },
+        { action: 'external_directory', resource: 'tmp/**', effect: 'allow' },
+        { action: 'shell', resource: 'git push *', effect: 'ask' },
+    ]);
+}
 function keyOf(rule) {
     return `${rule.action}\u0000${rule.resource}\u0000${rule.effect}`;
 }

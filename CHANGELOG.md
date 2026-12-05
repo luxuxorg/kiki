@@ -33,12 +33,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   orchestrator and historian remain without web, MCP and Code Mode; the
   orchestrator's restrictions bind only the orchestrator, not dispatched roles.
   These are prompt-level behavioral rules; no permission rules are added.
-- **`/tmp` access restored for every role:** each generated role now carries
-  targeted `edit /tmp/**`, `edit tmp/**`, `external_directory /tmp/**` and
-  `external_directory tmp/**` allows for read/write scratch work. The current
-  generated baseline is 106 entries (91 per-role lines, one managed top-level
-  push ask, 14 policy statements). Other external-directory access remains
-  hand-addable only.
+- **Role and outbound permissions:** Kiki roles retain their owned file paths
+  and share `/tmp/opencode/**` for scratch. Native outbound asks cover direct
+  pushes, `lftp` and selected remote commands. In installer-managed arrays the
+  asks follow custom global role rules. The top-level asks also affect
+  non-Kiki agents. Automations remain enabled and human-managed.
+- **Project worktrees:** project setup defaults native worktrees to `.worktrees`
+  and ignores that path when needed, without changing global defaults or moving
+  existing worktrees.
+
+### Removed
+
+- **`kiki permissions` CLI:** upgrades withdraw its generated prompt section and
+  old generated grants. Previously written project-local grants remain until
+  removed from the project's configuration; they are not saved OpenCode approvals.
 
 ## [3.2.0] — 2026-11-23
 

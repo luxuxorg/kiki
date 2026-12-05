@@ -4,7 +4,6 @@ import {
   DEFAULT_ALIGNMENT,
   DEFAULT_CONFIG,
   KikiConfig,
-  PERMISSION_REQUEST_FRAGMENT,
   generateOrchestratorTemplate,
   generateBrainstormerTemplate,
   generatePlannerTemplate,
@@ -14,7 +13,6 @@ import {
   generateEscalationTemplate,
   generateHistorianTemplate,
   generateWorkflowTemplate,
-  withPermissionRequestPrompt,
 } from '../../src/cli/config';
 import { parseDispatchLabels } from '../../src/diagnostics/ledger';
 
@@ -467,10 +465,10 @@ describe('builder evidence handoff and explicit blocking', () => {
       for (const role of builderRoles) {
         const body = bodyOf(roleGenerators[role](config));
         expect(body, `${label} ${role}: tracked-state inventory retained`).toContain(
-          '/tmp/kiki-tracked-before.patch',
+          'tracked-before.patch',
         );
         expect(body, `${label} ${role}: untracked-state inventory retained`).toContain(
-          '/tmp/kiki-untracked-before.txt',
+          'untracked-before.txt',
         );
         expect(body, `${label} ${role}: git clean prohibition retained`).toContain(
           'Do NOT use `git clean -fd`',
@@ -806,7 +804,7 @@ describe('orchestrator routing, ownership, and caps', () => {
         'Plan ambiguity or plan bug → dispatch `kiki-planner`, then the reviewer loop.',
       );
       expect(body, `${label}: permission/credential/product asks the user`).toContain(
-        'Permission, credential, or product decision → stop and ask the user.',
+        'Another role owns the artifact → route to that role, without requesting additional rights.',
       );
       expect(body, `${label}: technical deadlock follows the one-escalation limit`).toContain(
         'Technical deadlock → the one-escalation limit above.',
@@ -930,10 +928,7 @@ describe('escalation contract and presentation', () => {
       expect(body, `${label}: justified scratch copy`).toContain(
         'scratch copy under `/tmp/opencode`',
       );
-      expect(body, `${label}: scratch via routine shell`).toContain('routine shell');
-      expect(body, `${label}: scratch never via edit tool`).toContain(
-        'never use the edit tool',
-      );
+      expect(body, `${label}: scratch is run-owned`).toContain('run-owned scratch copy');
       expect(body, `${label}: one escalation report`).toContain(
         'exactly one escalation report',
       );
@@ -941,14 +936,14 @@ describe('escalation contract and presentation', () => {
         'optional proposed patch left **unapplied**',
       );
       expect(body, `${label}: artifacts only in review directory`).toContain(
-        '`.agentic/reviews/*` (your only edit grant)',
+        'only into `.agentic/reviews/*`',
       );
-      expect(body, `${label}: no source edits`).toContain('Do not edit source');
+      expect(body, `${label}: no source edits`).toContain('Do not edit project source');
       expect(body, `${label}: no publish/remote/permission changes`).toContain(
-        'do not publish, perform remote writes, or change permissions',
+        'Do not publish, perform remote writes, or change permissions',
       );
       expect(body, `${label}: prompt-level restrictions are honest`).toContain(
-        'prompt-level restrictions, not mechanical permission denial',
+        'the role restrictions also apply to your shell use',
       );
       expect(body, `${label}: implementer applies approved patch`).toContain(
         'applied by the implementer through the normal review loop',
@@ -1383,89 +1378,5 @@ describe('necessity gate criteria and delivery boundaries', () => {
         );
       }
     }
-  });
-});
-
-describe('managed permission request prompt fragment', () => {
-  const HEADING = '## Kiki managed permission requests (v1)';
-  const REQUIRED = [
-    'own role',
-    'validator',
-    'native',
-    'kiki permissions add',
-    '--apply',
-    'raw config',
-    'global policy',
-    'wrappers',
-    'PERMISSION_BLOCKED',
-  ];
-
-  it('adds exactly one narrow fragment to every role prompt', () => {
-    for (const [label, config] of CONFIGS) {
-      for (const role of expectedRoles) {
-        const body = bodyOf(roleGenerators[role](config));
-        expect(body.split(HEADING).length - 1, `${label} ${role}: one heading`).toBe(1);
-        for (const phrase of REQUIRED) {
-          expect(body, `${label} ${role}: ${phrase}`).toContain(phrase);
-        }
-        expect(body, `${label} ${role}: narrow file/dir exception`).toMatch(/additional file or directory rights/i);
-        expect(body, `${label} ${role}: no general command rights`).toMatch(/no general command rights/i);
-        expect(body, `${label} ${role}: rejection stops`).toMatch(/rejected ask|rejection/i);
-      }
-    }
-  });
-
-  it('explicitly accommodates the older no-command/no-permission wording', () => {
-    for (const [label, config] of CONFIGS) {
-      const orchestrator = bodyOf(generateOrchestratorTemplate(config));
-      const escalation = bodyOf(generateEscalationTemplate(config));
-      expect(orchestrator, `${label}: older orchestrator wording`).toContain(
-        'Do not write code, implementation files, docs, or run commands',
-      );
-      expect(escalation, `${label}: older escalation wording`).toContain(
-        'do not publish, perform remote writes, or change permissions',
-      );
-      for (const body of [orchestrator, escalation]) {
-        expect(body).toMatch(/older .*do not run commands.*do not change permissions.*wording/i);
-      }
-    }
-  });
-
-  it('is idempotent, preserves the original body as an exact prefix, and replaces one conflicting section', () => {
-    const custom = '# Custom\r\n\r\nKeep this exact body.\r\n';
-    const once = withPermissionRequestPrompt(custom);
-    expect(once.startsWith(custom)).toBe(true);
-    expect(once.split(HEADING).length - 1).toBe(1);
-    expect(withPermissionRequestPrompt(once)).toBe(once);
-
-    const conflicting = `# Custom\n\n${HEADING}\n\nDifferent managed text.\n`;
-    const replaced = withPermissionRequestPrompt(conflicting);
-    expect(replaced).toContain('# Custom');
-    expect(replaced).not.toContain('Different managed text.');
-    expect(replaced.split(HEADING).length - 1).toBe(1);
-    expect(replaced.trimEnd().endsWith(PERMISSION_REQUEST_FRAGMENT.trimEnd())).toBe(true);
-    expect(withPermissionRequestPrompt(replaced)).toBe(replaced);
-
-    const withTail = `# Custom\n\n${HEADING}\n\nDifferent managed text.\n\n## Custom tail\n\nKeep me.\n`;
-    const tailReplaced = withPermissionRequestPrompt(withTail);
-    expect(tailReplaced).toContain('## Custom tail');
-    expect(tailReplaced).toContain('Keep me.');
-    expect(tailReplaced).not.toContain('Different managed text.');
-    expect(tailReplaced).toContain(PERMISSION_REQUEST_FRAGMENT);
-
-    const duplicate = `# Custom\n\n${HEADING}\n\nOriginal.\n\n${HEADING}\n\nDuplicate.\n`;
-    expect(() => withPermissionRequestPrompt(duplicate)).toThrow(/duplicate|conflict|managed/i);
-  });
-
-  it('replaces a conflicting CRLF permission section without mixing line endings', () => {
-    const custom = `# Custom\r\n\r\n${HEADING}\r\n\r\nDifferent managed text.\r\n`;
-    const crlfFragment = PERMISSION_REQUEST_FRAGMENT.split('\n').join('\r\n');
-    const replaced = withPermissionRequestPrompt(custom);
-    expect(replaced).not.toContain('Different managed text.');
-    expect(replaced).toContain(crlfFragment);
-    expect(replaced).not.toContain('\r\r\n');
-    expect(replaced).not.toMatch(/[^\r]\n/);
-    expect(replaced.endsWith('\r\n')).toBe(true);
-    expect(withPermissionRequestPrompt(replaced)).toBe(replaced);
   });
 });
