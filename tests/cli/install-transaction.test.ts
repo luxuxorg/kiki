@@ -472,7 +472,7 @@ Second.
     const reviewer = agentMarkdown(global, 'kiki-reviewer');
     const legacyConsent = 'Do not circumvent publishing-route approval via scripts, wrappers, alternate tools, APIs, or delegation. Request approval for the intended publishing operation. If approval is rejected, do not retry or work around it; report PERMISSION_BLOCKED: <command> and stop.';
     const consent = 'Behavioral rule: Do not circumvent publishing/Deploy-route approval via scripts, wrappers, alternate tools, APIs, or delegation. Request approval for the intended publishing operation. If approval is rejected, do not retry or work around it; report PERMISSION_BLOCKED: <command> and stop.';
-    const toolLine = 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.';
+    const toolLine = 'Verhaltensregel: Web-Recherche, MCP und Code Mode sind für lesende Prüfungen erlaubt. Keine Änderungen am Prüfgegenstand, keine Delegation, keine Umgehung von Berechtigungen.';
     writeFileSync(reviewer, `---
 description: custom reviewer
 mode: subagent
@@ -518,7 +518,7 @@ ${legacyConsent}
     // The inserted prompt text follows the body's existing CRLF convention; the
     // renderer's frontmatter separators keep their established LF form.
     expect(text).toContain('\r\nDie Regeln aus Main gelten auch im Worktree.');
-    expect(text).toContain('\r\nVerhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.');
+    expect(text).toContain('\r\nVerhaltensregel: Web-Recherche, MCP und Code Mode sind für lesende Prüfungen erlaubt. Keine Änderungen am Prüfgegenstand, keine Delegation, keine Umgehung von Berechtigungen.');
     expect(text).not.toContain('Do not circumvent publishing-route approval');
     expect(text.split('Behavioral rule: Do not circumvent publishing/Deploy-route approval').length - 1).toBe(1);
   });
@@ -542,7 +542,7 @@ Conflicting content.
     expect(text).toContain('# Existing');
     expect(text).not.toContain('Conflicting content.');
     expect(text).toContain('Die Regeln aus Main gelten auch im Worktree.');
-    expect(text).toContain('Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.');
+    expect(text).toContain('Verhaltensregel: Web-Recherche, MCP und Code Mode sind für lesende Prüfungen erlaubt. Keine Änderungen am Prüfgegenstand, keine Delegation, keine Umgehung von Berechtigungen.');
     expect(text.split('## Kiki baseline behavior (v1)').length - 1).toBe(1);
     expect(text.split(consent).length - 1).toBe(1);
   });

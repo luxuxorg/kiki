@@ -38,7 +38,7 @@ describe('global permission baseline and prompts', () => {
     planner: 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.',
     implementer: 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.',
     guiDesigner: 'Verhaltensregel: Web-Recherche, MCP und Code Mode sind erlaubt; keine Delegation.',
-    reviewer: 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.',
+    reviewer: 'Verhaltensregel: Web-Recherche, MCP und Code Mode sind für lesende Prüfungen erlaubt. Keine Änderungen am Prüfgegenstand, keine Delegation, keine Umgehung von Berechtigungen.',
     escalation: 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.',
     historian: 'Verhaltensregel: Kein Web, kein MCP, keine Delegation, kein Code Mode.',
   };

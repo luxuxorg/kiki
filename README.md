@@ -675,10 +675,15 @@ a starting revision never reconstructs dirty or untracked worktree content.
 supplies the task text, variants and starting revision. The orchestrator is
 dispatch-only: existing authorized builders, or user-prepared directories,
 prepare and execute each trial in a fresh separate worktree at the same starting
-revision under ordinary permissions. Worktrees are not sandboxes, and there are
-no hidden models, paid trials, global routing edits or automatic commits. With
-collection enabled and ledger writes permitted, the preparation builder appends
-one metadata-only comparison marker using the existing `createLedgerWriter`
+revision under ordinary permissions. Worktrees are not sandboxes. Preparation
+and cleanup do not launch comparison runs. The orchestrator dispatches a paid
+comparison run when the user expressly approves incurring charges for that
+specific run, using the existing authorized workflow. If the requested model
+or dispatch is unavailable, the orchestrator reports the specific blocker.
+There is no hidden model selection, global routing edit or automatic commit.
+
+With collection enabled and ledger writes permitted, the preparation builder
+appends one metadata-only comparison marker using the existing `createLedgerWriter`
 (task/group with the known starting commit and any genuinely available result
 commit). With collection off, no marker is written; no prompts, diffs or source
 are copied. `kiki stats` shows supplied comparison metadata and per-session

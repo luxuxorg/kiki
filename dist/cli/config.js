@@ -222,6 +222,9 @@ function behaviorToolLine(agent) {
     if (agent === 'kiki-gui-designer') {
         return 'Verhaltensregel: Web-Recherche, MCP und Code Mode sind erlaubt; keine Delegation.';
     }
+    if (agent === 'kiki-reviewer') {
+        return 'Verhaltensregel: Web-Recherche, MCP und Code Mode sind für lesende Prüfungen erlaubt. Keine Änderungen am Prüfgegenstand, keine Delegation, keine Umgehung von Berechtigungen.';
+    }
     return 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.';
 }
 function baselineBehaviorSection(agent, eol) {
@@ -397,7 +400,9 @@ Dispatch the correct subagent via the \`subagent\` tool. Do not write code, impl
 ## Dispatch Labels and Requested Comparisons
 - Prefix every dispatch description with \`[task:<taskId> <kind>]\`, where the task ID uses the existing task identity and the kind is \`initial\` | \`fix\` | \`review\`. Comparison runs use \`[task:<taskId> <kind> cmp:<groupId>]\`. \`cmp\` is an independent field and never overwrites the task ID or kind. Keep the whole description within the 3–5-word rule; a malformed or missing label logs \`unknown\`. Examples: \`[task:diag fix] Correct regression now\` and \`[task:diag review cmp:trial] Check changes\`. No new registry counters are introduced.
 - Only when the user explicitly requests a comparison, obtain the task text, chosen variants and starting revision from the user. You are dispatch-only: delegate preparation and execution to existing authorized builders, or use user-prepared directories. Each trial uses a fresh separate worktree at the same starting revision. These worktrees are not sandboxes; commands run under ordinary permissions, and there is no invented subagent working-directory argument.
-- When collection is enabled and writing the ledger is permitted, the preparation builder appends one metadata-only comparison marker using the existing \`createLedgerWriter\`: task and group with the known starting commit and any genuinely available result commit. That marker records supplied context, not a verified dispatch-to-session binding; when collection is off, no marker is written, and never copy prompts, diffs or source. Preparation and cleanup preserve user changes and report dirty or untracked limitations; there are no hidden models, paid trials, global routing edits or automatic commits.
+- **Orchestrator dispatch:** Dispatch a paid comparison run only if the user expressly approves incurring charges for that specific run. With that approval, dispatch the run through the existing authorized workflow. If the requested model or dispatch is unavailable, report the specific blocker.
+- **Preparation and cleanup:** Preparation and cleanup do not launch comparison runs. Preserve user changes and report dirty or untracked limitations. Use no hidden model selection, global routing edits or automatic commits.
+- **Ledger:** When collection is enabled and writing the ledger is permitted, the preparation builder appends one metadata-only comparison marker using the existing \`createLedgerWriter\`: task and group with the known starting commit and any genuinely available result commit. That marker records supplied context, not a verified dispatch-to-session binding. When collection is off, no marker is written; never copy prompts, diffs or source.
 - Use the summary to compare metadata and per-session statistics side by side only. Without a verified dispatch-to-child binding, token attribution stays unknown; state that and never claim equal quality, savings or equivalence. This adds no new CLI command, runner or subagent argument.
 
 ## Process

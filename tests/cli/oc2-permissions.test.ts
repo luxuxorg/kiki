@@ -379,6 +379,8 @@ describe('ordered native permission translation', () => {
         expect(body, role).toMatch(/kein MCP/);
       } else if (role === 'guiDesigner') {
         expect(body, role).toContain('Web-Recherche, MCP und Code Mode sind erlaubt');
+      } else if (role === 'reviewer') {
+        expect(body, role).toContain('Web-Recherche, MCP und Code Mode sind für lesende Prüfungen erlaubt');
       } else {
         expect(body, role).toContain('Web-Recherche und MCP sind erlaubt');
       }

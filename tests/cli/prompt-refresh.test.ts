@@ -374,7 +374,7 @@ Old managed content.
     expect(prompt).toContain('KEEP CUSTOM BODY');
     expect(prompt).not.toContain('Old managed content.');
     expect(prompt.split('## Kiki baseline behavior (v1)').length - 1).toBe(1);
-    expect(prompt).toContain('Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.');
+    expect(prompt).toContain('Verhaltensregel: Web-Recherche, MCP und Code Mode sind für lesende Prüfungen erlaubt. Keine Änderungen am Prüfgegenstand, keine Delegation, keine Umgehung von Berechtigungen.');
   });
 
   it('preserves_a_custom_legacy_permission_request_section', () => {

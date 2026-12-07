@@ -1074,14 +1074,18 @@ describe('orchestrator dispatch labels and requested comparisons', () => {
       expect(body, `${label}: known revisions only`).toContain(
         'known starting commit and any genuinely available result commit',
       );
-      expect(body, `${label}: off writes nothing`).toContain(
-        'when collection is off, no marker is written',
+      expect(body, `${label}: off writes nothing`).toMatch(
+        /when collection is off, no marker is written/i,
       );
       expect(body, `${label}: no prompt or source copies`).toContain(
         'never copy prompts, diffs or source',
       );
-      expect(body, `${label}: no hidden models or paid trials`).toContain(
-        'no hidden models, paid trials, global routing edits or automatic commits',
+      expect(body, `${label}: dispatches paid runs with user approval`).toContain(
+        'Dispatch a paid comparison run only if the user expressly approves incurring charges for that specific run.',
+      );
+      expect(body, `${label}: no blanket ban on paid runs`).not.toContain('no hidden models, paid trials');
+      expect(body, `${label}: preparation does not launch runs`).toContain(
+        'Preparation and cleanup do not launch comparison runs.',
       );
       expect(body, `${label}: compares metadata side by side`).toContain(
         'compare metadata and per-session statistics side by side',
