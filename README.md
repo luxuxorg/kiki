@@ -314,8 +314,10 @@ writes are otherwise scoped to each role's project territory.
 - **Tool and route boundaries are prompt-governed.** The alternate-route
   permission rules are retired. Generated prompts tell the brainstormer,
   planner, implementer, gui-designer, reviewer and escalation that web research
-  and MCP are allowed; the gui-designer may also use Code Mode for MCP-only
-  tools such as Penpot. The orchestrator's line forbids web, MCP and Code Mode
+  and MCP are allowed. The gui-designer may also use Code Mode for MCP-only
+  tools such as Penpot. The reviewer may use Web, MCP and Code Mode for
+  read-only checks, such as inspecting a Penpot design. The orchestrator's
+  line forbids web, MCP and Code Mode
   while limiting delegation to the seven Kiki roles; those restrictions bind
   only the orchestrator, not dispatched roles, and the historian is told no web,
   no MCP, no delegation and no Code Mode. These are behavioral rules: Web, MCP,
