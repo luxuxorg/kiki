@@ -1,6 +1,6 @@
 {
   "name": "kiki",
-  "version": "3.2.0",
+  "version": "4.0.0",
   "description": "OpenCode agent orchestration framework with static routing, parallel execution, and structured workflow",
   "license": "MIT",
   "keywords": [
