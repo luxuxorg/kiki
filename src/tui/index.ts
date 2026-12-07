@@ -1,7 +1,7 @@
 import { accessSync, constants, existsSync, statSync } from 'fs';
 import { dirname } from 'path';
 import { homedir } from 'os';
-import { Plugin } from '@opencode/plugin/tui';
+import type { Plugin } from '@opencode/plugin/tui';
 import {
   listAgentModels, readOpenCodeSettings, removeAgentModel, removeAllProjectModels, setAgentModel,
   type ModelContext,
@@ -116,6 +116,6 @@ export function setup(
   return registerKikiMenu(ctx, settings, language);
 }
 
-const plugin: Plugin.Definition = Plugin.define({ id: 'kiki', setup });
+const plugin: Plugin.Definition = { id: 'kiki', setup };
 
 export default plugin;

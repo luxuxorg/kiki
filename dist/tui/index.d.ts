@@ -1,4 +1,4 @@
-import { Plugin } from '@opencode/plugin/tui';
+import type { Plugin } from '@opencode/plugin/tui';
 import { type ModelContext } from '../cli/opencode-config.js';
 /** The host has not supplied a V2 location yet; the menu delays instead of writing. */
 export declare class LocationNotReadyError extends Error {

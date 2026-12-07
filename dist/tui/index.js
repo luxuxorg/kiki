@@ -1,7 +1,6 @@
 import { accessSync, constants, existsSync, statSync } from 'fs';
 import { dirname } from 'path';
 import { homedir } from 'os';
-import { Plugin } from '@opencode/plugin/tui';
 import { listAgentModels, readOpenCodeSettings, removeAgentModel, removeAllProjectModels, setAgentModel, } from '../cli/opencode-config.js';
 import { assertOC2Target, canonicalPath, pathsOverlap, resolveOC2Roots } from '../cli/oc2-paths.js';
 import { registerKikiMenu } from './model-menu.js';
@@ -95,6 +94,6 @@ export function setup(ctx, env = process.env, home = homedir()) {
     };
     return registerKikiMenu(ctx, settings, language);
 }
-const plugin = Plugin.define({ id: 'kiki', setup });
+const plugin = { id: 'kiki', setup };
 export default plugin;
 //# sourceMappingURL=index.js.map

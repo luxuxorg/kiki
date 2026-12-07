@@ -187,10 +187,10 @@ describe('package boundary', () => {
     expect(packageJson().version).toBe(KIKI_VERSION);
   });
 
-  it('pins the published @opencode/plugin 2.2.6 as a runtime dependency', () => {
+  it('uses the pinned SDK for types without installing it with Kiki', () => {
     const pkg = packageJson();
-    expect(pkg.dependencies?.[SDK]).toBe(SDK_VERSION);
-    expect(pkg.devDependencies?.[SDK]).toBeUndefined();
+    expect(pkg.dependencies?.[SDK]).toBeUndefined();
+    expect(pkg.devDependencies?.[SDK]).toBe(SDK_VERSION);
   });
 
   it('removes the retired @opencode-ai/plugin SDK from manifests and the lock graph', () => {
@@ -221,9 +221,9 @@ describe('package boundary', () => {
     expect(packageJson().files).toContain('dist/');
   });
 
-  it('keeps the Node >=18 runtime floor and existing development ranges', () => {
+  it('declares Node 22 and keeps the existing development tool ranges', () => {
     const pkg = packageJson();
-    expect(pkg.engines?.node).toBe('>=18.0.0');
+    expect(pkg.engines?.node).toBe('>=22.0.0');
     expect(pkg.devDependencies?.['@types/node']).toBe('^20.0.0');
     expect(pkg.devDependencies?.eslint).toBe('^9.39.4');
     expect(pkg.devDependencies?.typescript).toBe('^5.4.0');
@@ -239,7 +239,6 @@ describe('package boundary', () => {
     expect(lock.lockfileVersion).toBe(3);
     expect(root.version).toBe(version);
     expect(root.dependencies).toEqual({
-      '@opencode/plugin': SDK_VERSION,
       'jsonc-parser': '^3.3.1',
       yaml: '^2.9.1',
     });
@@ -250,7 +249,6 @@ describe('package boundary', () => {
 
   it('exposes exactly the declared production dependency set', () => {
     expect(Object.keys(packageJson().dependencies ?? {}).sort()).toEqual([
-      SDK,
       'jsonc-parser',
       'yaml',
     ]);

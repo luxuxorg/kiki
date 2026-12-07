@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- **Dependencies:** Node 22 or newer is required. The OpenCode SDK is pinned for
+  development and type checking; Kiki no longer installs its dependency tree at
+  runtime. Development dependency resolutions use patched versions of
+  `cross-spawn`, `tar`, and `ws`.
+- **Release validation:** the full test gate has a ten-minute deadline so the
+  real OpenCode integration suite can finish under load.
+
 - **`kiki update` refreshes agent prompt bodies:** update now compares all eight
   installed global agent prompt bodies with the current generated default. In a
   TTY it prints a unified diff with three lines of context and asks per

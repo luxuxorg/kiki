@@ -414,7 +414,7 @@ const defaultRunner = async (file, args, options) => {
             env: options.env,
             encoding: 'utf8',
             maxBuffer: 32 * 1024 * 1024,
-            timeout: 120_000,
+            timeout: file === 'npm' && args[0] === 'test' ? 600_000 : 120_000,
         });
         return { status: 0, stdout: result.stdout, stderr: result.stderr };
     }

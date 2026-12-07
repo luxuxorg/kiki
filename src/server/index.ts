@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { Plugin } from '@opencode/plugin';
+import type { Plugin } from '@opencode/plugin';
 import {
   DEFAULT_HEALTH,
   sanitizeDiagnostics,
@@ -238,4 +238,5 @@ export async function setup(ctx: ServerContext): Promise<Plugin.Cleanup> {
   return dispose;
 }
 
-export default Plugin.define({ id: 'kiki', setup });
+const plugin: Parameters<typeof Plugin.define>[0] = { id: 'kiki', setup };
+export default plugin;

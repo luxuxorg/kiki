@@ -52,7 +52,7 @@ describe('lint foundation contract', () => {
     expect(pkg.devDependencies['typescript-eslint']).toBe('^8.62.0');
     expect(pkg.scripts.lint).toBe('eslint "src/**/*.ts"');
     expect(pkg.scripts.lint).not.toContain('tests/');
-    expect(pkg.engines.node).toBe('>=18.0.0');
+    expect(pkg.engines.node).toBe('>=22.0.0');
   });
 
   it('keeps the config flat, ESM, source-scoped and non-type-aware', () => {

@@ -1,4 +1,4 @@
-import { Plugin } from '@opencode/plugin';
+import type { Plugin } from '@opencode/plugin';
 import { type KikiDiagnosticsConfig, type KikiHealthConfig } from '../cli/config.js';
 /**
  * Canonical server context derived from the published SDK, as pinned by the
@@ -19,6 +19,6 @@ export declare function loadHealthConfig(directory: string): KikiHealthConfig;
  */
 export declare function loadDiagnosticsConfig(directory: string): KikiDiagnosticsConfig;
 export declare function setup(ctx: ServerContext): Promise<Plugin.Cleanup>;
-declare const _default: Plugin.Plugin;
-export default _default;
+declare const plugin: Parameters<typeof Plugin.define>[0];
+export default plugin;
 //# sourceMappingURL=index.d.ts.map

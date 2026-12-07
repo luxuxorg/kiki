@@ -33,12 +33,14 @@ rollback drill are user-owned; unreported checks are not claimed. See
 
 ## Requirements
 
-- Runtime Node `>=18.0.0`.
+- Runtime Node `>=22.0.0`.
 - OpenCode V2 for the Kiki server and TUI entrypoints. Kiki 3.0.0 was validated
   against `2.2.6`; the 3.1.1 verification run additionally passed the OC2
   security-boundary integration suite against `2.3.2`. That focused run does not
   certify every V2 hook path. Newer V2 releases are not gated by `kiki doctor`.
-- Runtime dependency `@opencode/plugin@2.2.6` (exact pin). The package exports
+- The build pins `@opencode/plugin@2.2.6` for SDK types. Server and TUI plugins
+  run against the OpenCode host without loading a second copy of the SDK.
+  The package exports
   `./server`, `./tui` and `.` and ships `dist/`.
 - `experimental.subagent_depth: 1` and `update: "disable"` in the global
   OpenCode configuration.
@@ -813,7 +815,7 @@ candidate is available.
 
 ## Development
 
-Runtime use requires Node `>=18.0.0` (`package.json` `engines.node`). Development and
+Runtime use requires Node `>=22.0.0` (`package.json` `engines.node`). Development and
 lint require Node **`^20.19.0 || ^22.13.0 || >=24`** because of the lint dependency graph;
 Node 21 and 23 are excluded. The lint packages are development-only.
 

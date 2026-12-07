@@ -1,6 +1,5 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { Plugin } from '@opencode/plugin';
 import { DEFAULT_HEALTH, sanitizeDiagnostics, } from '../cli/config.js';
 import { createLedgerWriter } from '../diagnostics/ledger.js';
 import { startRoutingLogger } from './routing-logger.js';
@@ -209,5 +208,6 @@ export async function setup(ctx) {
     }
     return dispose;
 }
-export default Plugin.define({ id: 'kiki', setup });
+const plugin = { id: 'kiki', setup };
+export default plugin;
 //# sourceMappingURL=index.js.map
