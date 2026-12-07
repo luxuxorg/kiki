@@ -135,9 +135,7 @@ beforeAll(() => {
     files,
     dist: distManifest(join(repoRoot, 'dist')),
     packageVersion: JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')).version,
-    sdkVersion: JSON.parse(readFileSync(
-      join(consumer, 'node_modules', '@opencode', 'plugin', 'package.json'), 'utf8',
-    )).version,
+    sdkInstalled: existsSync(join(consumer, 'node_modules', '@opencode', 'plugin')),
   };
   writeFileSync(join(artifactsRoot, 'pack-manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   packed = { root, consumer, packageDir, tarball, tarballSha256, files };
@@ -147,8 +145,8 @@ afterAll(() => {
   if (packed) rmSync(packed.root, { recursive: true, force: true });
 });
 
-describe('packed V3 consumer', () => {
-  it('packs every V3 entrypoint and installs only production dependencies', () => {
+describe('packed Kiki consumer', () => {
+  it('packs the entrypoints and installs only production dependencies', () => {
     expect(packed.files).toContain('package/package.json');
     expect(packed.files).toContain('package/dist/server/index.js');
     expect(packed.files).toContain('package/dist/server/index.d.ts');
@@ -161,10 +159,11 @@ describe('packed V3 consumer', () => {
     const installed = JSON.parse(readFileSync(join(packed.packageDir, 'package.json'), 'utf8'));
     const expectedVersion = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')).version;
     expect(installed.version).toBe(expectedVersion);
-    expect(installed.dependencies['@opencode/plugin']).toBe('2.2.6');
+    expect(installed.dependencies['@opencode/plugin']).toBeUndefined();
+    expect(installed.devDependencies['@opencode/plugin']).toBe('2.2.6');
     // Dev dependencies remain declared in the manifest but are not installed
     // into the production-only consumer.
-    expect(existsSync(join(packed.consumer, 'node_modules', '@opencode', 'plugin'))).toBe(true);
+    expect(existsSync(join(packed.consumer, 'node_modules', '@opencode', 'plugin'))).toBe(false);
     expect(existsSync(join(packed.consumer, 'node_modules', 'vitest'))).toBe(false);
     expect(existsSync(join(packed.consumer, 'node_modules', 'typescript'))).toBe(false);
     // Production dependencies are hoisted into the consumer, never borrowed
@@ -172,7 +171,7 @@ describe('packed V3 consumer', () => {
     expect(existsSync(join(packed.packageDir, 'node_modules'))).toBe(false);
   });
 
-  it('resolves packed server imports and Host entrypoints without checkout node_modules', () => {
+  it('loads packed server and TUI plugins without a consumer SDK installation', () => {
     const env: NodeJS.ProcessEnv = {
       PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin',
       HOME: join(packed.root, 'home'),
@@ -180,10 +179,9 @@ describe('packed V3 consumer', () => {
       TMPDIR: join(packed.root, 'tmp'),
     };
     const script = [
-      "import { Host } from '@opencode/plugin/host';",
       "const server = await import('kiki/server');",
-      `const entrypoints = Host.resolve({ directory: ${JSON.stringify(packed.packageDir)} });`,
-      "console.log(JSON.stringify({ id: server.default.id, setup: typeof server.default.setup, ...entrypoints }));",
+      "const tui = await import('kiki/tui');",
+      "console.log(JSON.stringify([server, tui].map(({ default: plugin }) => [plugin.id, typeof plugin.setup])));",
     ].join('\n');
     const result = spawnSync(process.execPath, ['--input-type=module', '--eval', script], {
       cwd: packed.consumer,
@@ -193,11 +191,10 @@ describe('packed V3 consumer', () => {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     expect(result.status, result.stderr).toBe(0);
-    const resolved = JSON.parse(result.stdout);
-    expect(resolved.id).toBe('kiki');
-    expect(resolved.setup).toBe('function');
-    expect(resolved.server).toMatch(/node_modules\/kiki\/dist\/server\/index\.js$/);
-    expect(resolved.tui).toMatch(/node_modules\/kiki\/dist\/tui\/index\.js$/);
+    expect(JSON.parse(result.stdout)).toEqual([['kiki', 'function'], ['kiki', 'function']]);
+    const entrypoints = Host.resolve({ directory: packed.packageDir });
+    expect(entrypoints.server).toMatch(/node_modules\/kiki\/dist\/server\/index\.js$/);
+    expect(entrypoints.tui).toMatch(/node_modules\/kiki\/dist\/tui\/index\.js$/);
   });
 
   it('resolves the development absolute-directory registration through the real Host', () => {
