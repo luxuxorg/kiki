@@ -481,6 +481,178 @@ describe('builder evidence handoff and explicit blocking', () => {
   });
 });
 
+describe('report persistence, missing-report acceptance, and verification preflight', () => {
+  const builderRoles = ['implementer', 'guiDesigner'] as const;
+
+  it('reviewer_saves_report_before_verdict_and_blocks_on_denied_save', () => {
+    for (const [label, config] of CONFIGS) {
+      const body = bodyOf(generateReviewerTemplate(config));
+
+      expect(body, `${label}: report is saved before the verdict`).toContain(
+        'save it before returning a verdict',
+      );
+      expect(body, `${label}: verdict without a saved report is incomplete`).toContain(
+        'A verdict without its saved `.agentic/reviews/*` report is not a completed review',
+      );
+      expect(body, `${label}: denied save names the intended report path`).toContain(
+        '`PERMISSION_BLOCKED: <command>` with the intended report path',
+      );
+      expect(body, `${label}: denied save verdict is provisional only`).toContain(
+        'keep any verdict text explicitly provisional',
+      );
+      expect(body, `${label}: denied save is never a saved review`).toContain(
+        'never present it as a saved review',
+      );
+      expect(body, `${label}: no tool switch around a denial`).toContain(
+        'Do not switch tools, delegate or work around the denial.',
+      );
+    }
+  });
+
+  it('orchestrator_does_not_accept_missing_report_or_backfill', () => {
+    for (const [label, config] of CONFIGS) {
+      const body = bodyOf(generateOrchestratorTemplate(config));
+
+      expect(body, `${label}: verdict requires its saved review document`).toContain(
+        'Accept a reviewer verdict only with the saved review document it names under `.agentic/reviews/*`.',
+      );
+      expect(body, `${label}: missing report is not accepted`).toContain(
+        'A verdict without a saved report is not accepted',
+      );
+      expect(body, `${label}: missing report blocks completion`).toContain(
+        'do not mark the task complete',
+      );
+      expect(body, `${label}: missing report blocks documentation resolution`).toContain(
+        'do not resolve `documentation.status`',
+      );
+      expect(body, `${label}: missing report blocks historian dispatch`).toContain(
+        'do not dispatch the historian',
+      );
+      expect(body, `${label}: no report backfill`).toContain(
+        'do not write, backfill or synthesize the report yourself',
+      );
+      expect(body, `${label}: report-save permission block keeps no-retry`).toContain(
+        'Keep the existing no-retry rule for a report-save `PERMISSION_BLOCKED`.',
+      );
+      expect(body, `${label}: existing permission override retained`).toContain(
+        '**Permission block override:** if a subagent reports `PERMISSION_BLOCKED: <command>`, do not retry; report the blocked command and stop.',
+      );
+    }
+  });
+
+  it('builders_preflight_checks_and_use_native_scratch_files', () => {
+    for (const [label, config] of CONFIGS) {
+      for (const role of builderRoles) {
+        const body = bodyOf(roleGenerators[role](config));
+
+        expect(body, `${label} ${role}: preflight impacted verification`).toContain(
+          'Preflight the impacted verification and its prerequisites',
+        );
+        expect(body, `${label} ${role}: prefer existing project checks`).toContain(
+          "prefer the project's existing checks",
+        );
+        expect(body, `${label} ${role}: scratch files use native tools`).toContain(
+          'native file tools from the outset',
+        );
+        expect(body, `${label} ${role}: no scratch assembly through compound shell`).toContain(
+          'do not assemble them through compound shell commands',
+        );
+        expect(body, `${label} ${role}: denied shell is a permission block`).toContain(
+          'If a shell operation is denied, report `PERMISSION_BLOCKED: <command>` and stop instead of switching tools, delegating or working around it.',
+        );
+        expect(body, `${label} ${role}: user-resolved blocker is not a retry`).toContain(
+          'A user-resolved blocker is not an autonomous retry',
+        );
+        expect(body, `${label} ${role}: explicit resume after user resolution`).toContain(
+          'resume only when the user explicitly says the blocker is resolved and asks you to continue',
+        );
+      }
+    }
+  });
+
+  it('builders_report_safe_tool_and_reason_and_require_browser_post_evidence', () => {
+    for (const [label, config] of CONFIGS) {
+      for (const role of builderRoles) {
+        const body = bodyOf(roleGenerators[role](config));
+
+        expect(body, `${label} ${role}: safe command or tool is named`).toContain(
+          'safe command or tool',
+        );
+        expect(body, `${label} ${role}: reasons distinguish policy, env and not attempted`).toContain(
+          'policy denial, missing environment, or not attempted',
+        );
+        expect(body, `${label} ${role}: unrun checks are not success`).toContain(
+          'do not present it as success',
+        );
+        expect(body, `${label} ${role}: browser RED noted`).toContain(
+          'browser-based RED check',
+        );
+        expect(body, `${label} ${role}: equivalent post-fix browser evidence`).toContain(
+          'equivalent post-fix browser evidence',
+        );
+        expect(body, `${label} ${role}: browser evidence waiver is explicit`).toContain(
+          'unless the user explicitly waives that evidence',
+        );
+      }
+    }
+  });
+
+  it('builders_treat_missing_safe_test_config_as_environment_blocked', () => {
+    for (const [label, config] of CONFIGS) {
+      for (const role of builderRoles) {
+        const body = bodyOf(roleGenerators[role](config));
+
+        expect(body, `${label} ${role}: missing test config is environment blocker`).toContain(
+          'Missing safe test configuration is an environment blocker.',
+        );
+        expect(body, `${label} ${role}: names setting and safe owner action only`).toContain(
+          'naming the missing setting or variable and the safe owner action only',
+        );
+        expect(body, `${label} ${role}: no env file reads or copies`).toContain(
+          'do not read, copy, source or print env files',
+        );
+        expect(body, `${label} ${role}: no ambient database fallback`).toContain(
+          'do not fall back to an ambient database',
+        );
+        expect(body, `${label} ${role}: approved launchers may process config internally`).toContain(
+          'An approved launcher may process configuration internally.',
+        );
+      }
+    }
+  });
+
+  it('workflow_mirrors_report_persistence_and_builder_preflight', () => {
+    for (const [label, config] of CONFIGS) {
+      const workflow = generateWorkflowTemplate(config);
+
+      expect(workflow, `${label}: workflow reviewer saves report first`).toContain(
+        'The reviewer saves the required review document before returning the verdict',
+      );
+      expect(workflow, `${label}: workflow report-save denial is a permission block`).toContain(
+        'a report-save denial reports `PERMISSION_BLOCKED: <command>`',
+      );
+      expect(workflow, `${label}: workflow missing report is not accepted`).toContain(
+        'accepts a verdict only with its saved review document',
+      );
+      expect(workflow, `${label}: workflow no report backfill`).toContain(
+        'no documentation, completion or report backfill follows',
+      );
+      expect(workflow, `${label}: workflow builder preflight`).toContain(
+        'Builders preflight the impacted checks and their prerequisites',
+      );
+      expect(workflow, `${label}: workflow native scratch files`).toContain(
+        'create scratch input files with the native tools from the outset',
+      );
+      expect(workflow, `${label}: workflow browser evidence`).toContain(
+        'require equivalent post-fix browser evidence after a browser RED',
+      );
+      expect(workflow, `${label}: workflow missing test config blocker`).toContain(
+        'treat missing safe test configuration as an environment `BLOCKED`',
+      );
+    }
+  });
+});
+
 describe('proportional workflow contracts', () => {
   const builderRoles = ['implementer', 'guiDesigner'] as const;
 

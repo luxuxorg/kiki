@@ -36,4 +36,20 @@ describe('v4 role boundaries', () => {
     expect(roles['kiki-historian']).not.toContainEqual({ action: 'edit', resource: '.agentic/**', effect: 'allow' });
     expect(roles['kiki-reviewer']).not.toContainEqual({ action: 'edit', resource: '.opencode/docs/reviews/*', effect: 'allow' });
   });
+
+  it('keeps the reviewer report territory narrow and grants no env-file access', () => {
+    const reviewerEditAllows = (roles['kiki-reviewer'] ?? [])
+      .filter(rule => rule.action === 'edit' && rule.effect === 'allow')
+      .map(rule => rule.resource);
+    expect(reviewerEditAllows).toEqual(['.agentic/reviews/**', '/tmp/opencode/**']);
+
+    for (const role of Object.keys(roles)) {
+      const allowed = (roles[role] ?? [])
+        .filter(rule => rule.effect === 'allow')
+        .map(rule => rule.resource);
+      for (const secretScope of ['.env*', '**/.env*', '**/*secret*', '**/*credential*']) {
+        expect(allowed, role).not.toContain(secretScope);
+      }
+    }
+  });
 });

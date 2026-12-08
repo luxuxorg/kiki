@@ -6,6 +6,60 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Bundled `kiki-gui-skill`:** global `kiki install` creates and `kiki update`
+  reconciles `<global OpenCode config>/skills/kiki-gui-skill/SKILL.md`; project
+  install and project configuration receive no copy. The brainstormer, planner,
+  GUI designer and reviewer prompts load the skill for UI work, where its
+  canonical rules take precedence over conflicting skill instructions: use
+  available local/MCP design sources, actually reuse existing tokens/components/
+  approved screens, surface unresolved contradictions, require source-first
+  design and explicit approval only for wholly reference-free new screens/states
+  when a source exists, and do not allow autonomous shared-design-system changes.
+  Kiki owns only the `## Kiki managed design-system rules (v1)` section; custom
+  additions are supported before it or under a later literal `##` heading, while
+  text inside the section or under a later `#`/Setext heading is refreshed with
+  it. Update preserves all other bytes, treats a current file as a no-op, and
+  keeps unrecognized same-name content with a `[pending]` fixed-reason report
+  instead of overwriting it; `--overwrite-prompts` does not apply. Symlinked or
+  otherwise non-regular `skills/`, `kiki-gui-skill/` or `SKILL.md` nodes abort
+  install/update before any write rather than being followed, deleted or
+  replaced. Updated bytes enter the existing `kiki/backups/<uuid>/` transaction,
+  whose rollback can leave empty skill directories. Doctor adds disk-presence
+  discovery with `run kiki update` guidance, excludes the skill from Superpowers
+  version inference, and does not audit managed-content currency or confirm live
+  loading. Kept or custom prompts may lack the new triggers until replaced, and
+  discovery follows the normal reload path with no live-load claim. Source
+  Tasks 1–4 received PASS_WITH_NOTES and the emission build exited 0, but tests,
+  lint, audit, packaging, live install/update and live discovery were not run.
+
+### Changed
+
+- **Verification boundaries in generated prompts and workflow:** the shared
+  implementer/GUI-designer handoff and the generated workflow now require a
+  builder to preflight the impacted checks and their prerequisites, prefer the
+  project's existing checks, and report every check's safe command or tool plus
+  a reason — policy denial, missing environment, or not attempted. A blocked or
+  not-run check is never presented as success, and a browser-based RED check
+  needs equivalent post-fix browser evidence or the work stays incomplete unless
+  the user explicitly waives it. Missing safe test configuration is an
+  environment `BLOCKED` that names the missing setting and the safe owner action
+  only, with no reading, copying, sourcing or printing of env files and no
+  ambient database fallback; a user-resolved blocker resumes only on explicit
+  user instruction. The reviewer saves its `.agentic/reviews/*` report before
+  returning a verdict, and a denied save reports `PERMISSION_BLOCKED: <command>`
+  with the intended path and keeps the verdict explicitly provisional instead of
+  switching tools or working around it. The orchestrator accepts a verdict only
+  with its saved report: a missing report means no completion, no
+  `documentation.status` resolution, no historian dispatch and no report
+  backfill or synthesis. The same rules are mirrored in the generated workflow.
+  No permission rule, secret policy or worktree Location behavior changes.
+  Focused tests and the CLI suite passed and the build matched `src` to `dist`;
+  the full `npm test` run was not green because six integration tests require an
+  unset `OPENCODE_TEST_BINARY`, and no live install, update or rollout was
+  performed. Prompt-level wording is tested, not live model obedience.
+
 ### Fixed
 
 - The orchestrator can dispatch paid comparison runs when the user explicitly

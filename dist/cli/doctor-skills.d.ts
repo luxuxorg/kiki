@@ -1,9 +1,9 @@
 /**
- * Skills the Kiki agent templates require. The last entry is a user-level
- * skill rather than a superpowers skill; it is included because the
- * gui-designer template requires it.
+ * Skills the Kiki agent templates require. `ui-ux-pro-max` is a user-level
+ * skill rather than a superpowers skill; `kiki-gui-skill` ships with Kiki and is
+ * installed or refreshed by `kiki install` / `kiki update`.
  */
-export declare const REQUIRED_SKILLS: readonly ["brainstorming", "writing-plans", "executing-plans", "test-driven-development", "systematic-debugging", "receiving-code-review", "requesting-code-review", "ui-ux-pro-max"];
+export declare const REQUIRED_SKILLS: readonly ["brainstorming", "writing-plans", "executing-plans", "test-driven-development", "systematic-debugging", "receiving-code-review", "requesting-code-review", "ui-ux-pro-max", "kiki-gui-skill"];
 /**
  * Version Kiki's agent templates were last verified against. This is an
  * observation, never a support floor or compatibility guarantee.

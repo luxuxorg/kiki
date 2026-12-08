@@ -60,6 +60,26 @@ describe('global update command', () => {
     expect(implementer).not.toContain('createLedgerWriter');
   });
 
+  it('delivers report persistence and verification preflight guidance to installed prompts', async () => {
+    await update([]);
+
+    const reviewer = readFileSync(join(global, 'agents/kiki-reviewer.md'), 'utf8');
+    const orchestrator = readFileSync(join(global, 'agents/kiki-orchestrator.md'), 'utf8');
+    const implementer = readFileSync(join(global, 'agents/kiki-implementer.md'), 'utf8');
+    const guiDesigner = readFileSync(join(global, 'agents/kiki-gui-designer.md'), 'utf8');
+
+    expect(reviewer).toContain('save it before returning a verdict');
+    expect(reviewer).toContain('`PERMISSION_BLOCKED: <command>` with the intended report path');
+    expect(orchestrator).toContain('A verdict without a saved report is not accepted');
+    expect(orchestrator).toContain('do not write, backfill or synthesize the report yourself');
+    for (const prompt of [implementer, guiDesigner]) {
+      expect(prompt).toContain('Preflight the impacted verification and its prerequisites');
+      expect(prompt).toContain('native file tools from the outset');
+      expect(prompt).toContain('browser-based RED check');
+      expect(prompt).toContain('Missing safe test configuration is an environment blocker.');
+    }
+  });
+
   it('rejects the old destructive positional project update before writing', async () => {
     await expect(update([root])).rejects.toThrow(/unsupported argument/);
     expect(existsSync(global)).toBe(false);

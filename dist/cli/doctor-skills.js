@@ -3,11 +3,12 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { parse as parseJsonc } from 'jsonc-parser';
 import { parse as parseYaml } from 'yaml';
+import { GUI_SKILL_NAME } from './gui-skill.js';
 import { resolveOC2Roots } from './oc2-paths.js';
 /**
- * Skills the Kiki agent templates require. The last entry is a user-level
- * skill rather than a superpowers skill; it is included because the
- * gui-designer template requires it.
+ * Skills the Kiki agent templates require. `ui-ux-pro-max` is a user-level
+ * skill rather than a superpowers skill; `kiki-gui-skill` ships with Kiki and is
+ * installed or refreshed by `kiki install` / `kiki update`.
  */
 export const REQUIRED_SKILLS = [
     'brainstorming',
@@ -18,6 +19,7 @@ export const REQUIRED_SKILLS = [
     'receiving-code-review',
     'requesting-code-review',
     'ui-ux-pro-max',
+    GUI_SKILL_NAME,
 ];
 /**
  * Version Kiki's agent templates were last verified against. This is an
@@ -177,9 +179,11 @@ export function observeSkills(discovery) {
             observations.push({
                 level: 'warn',
                 label: `skill ${name}`,
-                detail: name === 'ui-ux-pro-max'
-                    ? 'not found on disk; add the ui-ux-pro-max skill to an OpenCode config skills/ directory or config skills list'
-                    : 'not found on disk; add the superpowers skills to an OpenCode config skills/ directory or config skills list',
+                detail: name === GUI_SKILL_NAME
+                    ? 'not found on disk; run kiki update'
+                    : name === 'ui-ux-pro-max'
+                        ? 'not found on disk; add the ui-ux-pro-max skill to an OpenCode config skills/ directory or config skills list'
+                        : 'not found on disk; add the superpowers skills to an OpenCode config skills/ directory or config skills list',
             });
             continue;
         }
@@ -211,11 +215,11 @@ export function observeSkills(discovery) {
             });
         }
     }
-    // ui-ux-pro-max is a user-level skill, not a superpowers package member;
-    // its location must not be mistaken for a superpowers version source.
+    // ui-ux-pro-max is a user-level skill and kiki-gui-skill ships with Kiki;
+    // neither location may be mistaken for a superpowers version source.
     const packageRoots = new Set();
     for (const name of REQUIRED_SKILLS) {
-        if (name === 'ui-ux-pro-max')
+        if (name === 'ui-ux-pro-max' || name === GUI_SKILL_NAME)
             continue;
         for (const copy of discovery.byName[name] ?? []) {
             if (copy.packageRoot)

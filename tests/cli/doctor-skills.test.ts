@@ -33,6 +33,7 @@ vi.mock('node:fs', async importOriginal => {
 const EXPECTED_SKILLS = [
   'brainstorming', 'writing-plans', 'executing-plans', 'test-driven-development',
   'systematic-debugging', 'receiving-code-review', 'requesting-code-review', 'ui-ux-pro-max',
+  'kiki-gui-skill',
 ];
 
 let root: string;
@@ -103,9 +104,9 @@ function observeVersionValue(version: string): SkillObservation {
 }
 
 describe('constants and discovery shape', () => {
-  it('exports exactly the eight required skill names in spec order', () => {
+  it('exports exactly the nine required skill names in spec order', () => {
     expect(REQUIRED_SKILLS).toEqual(EXPECTED_SKILLS);
-    expect(EXPECTED_SKILLS).toHaveLength(8);
+    expect(EXPECTED_SKILLS).toHaveLength(9);
   });
 
   it('records the tested superpowers version as a plain observation', () => {

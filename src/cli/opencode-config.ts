@@ -1,4 +1,5 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from 'fs';
+import type { Stats } from 'fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'path';
 import { homedir } from 'os';
@@ -9,6 +10,7 @@ import {
   DEFAULT_CONFIG, generateAgentPermissions, generateAllTemplates, generateGlobalPermissions,
   generateSecretPolicies, KikiConfig, withBaselineBehaviorPrompt, withoutRetiredPermissionRequest,
 } from './config.js';
+import { GUI_SKILL_NAME, planGuiSkill } from './gui-skill.js';
 import { canonicalPath, pathsOverlap, resolveOC2Roots } from './oc2-paths.js';
 import {
   classifyPermissionSources,
@@ -214,7 +216,7 @@ function configTarget(directory: string, global = false): string {
   return configFiles(directory, global).slice(-1)[0] || join(directory, 'opencode.jsonc');
 }
 
-function writeAtomic(file: string, content: string): void {
+function writeAtomic(file: string, content: string | Buffer): void {
   mkdirSync(dirname(file), { recursive: true });
   const temp = `${file}.${randomUUID()}.tmp`;
   try {
@@ -1117,6 +1119,55 @@ function removeAgentPermissions(file: string, names: string[]): boolean {
   return text !== before;
 }
 
+function guiSkillFile(directory: string): string {
+  return join(directory, 'skills', GUI_SKILL_NAME, 'SKILL.md');
+}
+
+function lstatSkillComponent(path: string): Stats | undefined {
+  try {
+    return lstatSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw new Error(
+      `Cannot inspect ${path} for the ${GUI_SKILL_NAME} skill: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+/**
+ * Narrow shape guard for the Kiki skill target only. Existing ancestors must be
+ * directories and the target a regular file; symlinks (including dangling) and
+ * other nodes are refused instead of followed, replaced or removed.
+ */
+function inspectGuiSkillTarget(directory: string): string {
+  const file = guiSkillFile(directory);
+  const components: Array<{ path: string; directory: boolean }> = [
+    { path: join(directory, 'skills'), directory: true },
+    { path: join(directory, 'skills', GUI_SKILL_NAME), directory: true },
+    { path: file, directory: false },
+  ];
+  for (const component of components) {
+    const stats = lstatSkillComponent(component.path);
+    if (!stats) return file;
+    if (stats.isSymbolicLink()) {
+      throw new Error(
+        `Refusing to write the ${GUI_SKILL_NAME} skill: ${component.path} is a symbolic link.`,
+      );
+    }
+    if (component.directory && !stats.isDirectory()) {
+      throw new Error(
+        `Refusing to write the ${GUI_SKILL_NAME} skill: ${component.path} is not a directory.`,
+      );
+    }
+    if (!component.directory && !stats.isFile()) {
+      throw new Error(
+        `Refusing to write the ${GUI_SKILL_NAME} skill: ${component.path} is not a regular file.`,
+      );
+    }
+  }
+  return file;
+}
+
 export function installGlobalFiles(directory = globalDirectory(), update = false, overwritePrompts = false): void {
   // Validate malformed tiers before any write.
   const configs = configFiles(directory, true);
@@ -1158,6 +1209,9 @@ export function installGlobalFiles(directory = globalDirectory(), update = false
 
   // Snapshot every plausible planned target before any question so drift during
   // the chooser (or after the decisions) is rejected before backup/writes.
+  // The Kiki skill is snapshotted on install and update; a plain install adds
+  // no other target to the reviewed set.
+  const guiSkill = inspectGuiSkillTarget(directory);
   const reviewedTargets: TargetFileState[] = update
     ? snapshotTargetFiles([
       ...configs,
@@ -1169,8 +1223,16 @@ export function installGlobalFiles(directory = globalDirectory(), update = false
       join(directory, 'opencode.jsonc'),
       join(directory, 'cli.json'),
       join(directory, 'cli.jsonc'),
+      guiSkill,
     ])
-    : [];
+    : snapshotTargetFiles([guiSkill]);
+
+  // Plan from the reviewed bytes, never a separate read after the chooser.
+  const guiSkillSnapshot = reviewedTargets.find(state => state.file === guiSkill)!;
+  const guiSkillPlan = planGuiSkill(guiSkillSnapshot.existed ? guiSkillSnapshot.content : undefined);
+  if (guiSkillPlan.kind === 'conflict') {
+    console.log(`[pending] ${escapeTerminalControl(guiSkill)}: ${guiSkillPlan.reason}; skill kept.`);
+  }
 
   // `kiki update` compares every installed prompt body with the freshly
   // generated default. Interactive answers are injected only when both streams
@@ -1194,7 +1256,7 @@ export function installGlobalFiles(directory = globalDirectory(), update = false
       : []).map(result => [result.name, result.content]),
   );
 
-  const writes: { file: string; content: string }[] = [];
+  const writes: { file: string; content: string | Buffer }[] = [];
   for (const name of AGENT_NAMES) {
     const state = states.get(name)!;
     const native = nativeAgentFile(directory, name);
@@ -1207,6 +1269,9 @@ export function installGlobalFiles(directory = globalDirectory(), update = false
   const workflowContent = generateAllTemplates(DEFAULT_CONFIG).workflow;
   if (!existsSync(workflow) || readFileSync(workflow, 'utf8') !== workflowContent) {
     writes.push({ file: workflow, content: workflowContent });
+  }
+  if (guiSkillPlan.kind === 'write') {
+    writes.push({ file: guiSkill, content: guiSkillPlan.content });
   }
 
   let needsChange = registration.files.length > 0 || writes.length > 0
@@ -1242,10 +1307,12 @@ export function installGlobalFiles(directory = globalDirectory(), update = false
     }
   }
 
-  // Revalidate every planned target immediately before the no-change return or
-  // backup/write. Any created, deleted or modified file (bytes or mode) since
-  // the reviewed snapshot aborts with no applied changes.
-  if (update) assertTargetFilesUnchanged(reviewedTargets);
+  // Revalidate every planned target, including the skill's node shape,
+  // immediately before the no-change return or backup/write. Any created,
+  // deleted or modified file (bytes or mode) since the reviewed snapshot aborts
+  // with no applied changes.
+  inspectGuiSkillTarget(directory);
+  assertTargetFilesUnchanged(reviewedTargets);
 
   if (!needsChange) {
     console.log(`Kiki ${update ? 'updated' : 'installed'} globally in ${directory}. Restart OpenCode to load it.`);
@@ -1293,6 +1360,12 @@ export function installGlobalFiles(directory = globalDirectory(), update = false
       throw new Error('Managed top-level policies verification failed.');
     }
     for (const write of writes) writeAtomic(write.file, write.content);
+    const skillWrite = writes.find(write => write.file === guiSkill);
+    if (skillWrite && Buffer.isBuffer(skillWrite.content)) {
+      if (!readFileSync(guiSkill).equals(skillWrite.content)) {
+        throw new Error(`GUI skill verification failed after writing ${guiSkill}.`);
+      }
+    }
     for (const name of AGENT_NAMES) {
       const settings = parseAgent(readFileSync(nativeAgentFile(directory, name), 'utf8'), name).settings;
       if (settings.permissions !== undefined) {

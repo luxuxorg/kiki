@@ -64,10 +64,11 @@ node dist/cli/index.js install
 
 Run `kiki` normally. It writes to the standard global OpenCode config directory
 (`~/.config/opencode`); no wrapper or environment overrides are required.
-`kiki install` writes the eight native agent Markdown files, the workflow reference and
-the package registrations, backs up existing Kiki-owned targets, and asks for an
-OpenCode restart. Kiki 3 is OC2-only and has no OpenCode 1 import step: set up the
-global installation directly and configure models natively.
+`kiki install` writes the eight native agent Markdown files, the workflow reference,
+the package registrations and the bundled `kiki-gui-skill` document, backs up existing
+Kiki-owned targets, and asks for an OpenCode restart. Kiki 3 is OC2-only and has
+no OpenCode 1 import step: set up the global installation directly and configure
+models natively.
 
 Use this form only for an actual checkout or local package you have built and reviewed.
 Do not assume that a published `kiki@3.0.0` package, an `npm install -g` path or a GitHub
@@ -138,6 +139,60 @@ installations receive the refreshed prompts on their next `kiki update`.
 Project prompt overrides remain separate: a project file such as
 `.opencode/agents/kiki-reviewer.md` replaces the global prompt for that project
 and does not receive later global prompt updates.
+
+### Bundled GUI design skill
+
+Kiki installs one bundled UI skill, `kiki-gui-skill`, at
+`<global OpenCode config>/skills/kiki-gui-skill/SKILL.md`
+(`~/.config/opencode/...` by default). `kiki install` creates it and `kiki update`
+reconciles it; `kiki install --project` and project configuration never receive a
+copy. Use the normal OpenCode reload path to make installed skills available to a
+running session; no live-load guarantee is made.
+
+The brainstormer, planner, GUI designer and reviewer prompts load this skill for UI
+work. The brainstormer turns adaptation-versus-novelty distinctions into UI
+acceptance criteria and linked references; the planner translates the approved spec
+into inspection/reuse, source-first approval, state and bounded completion-check
+steps; the GUI designer executes design and implementation; the reviewer validates
+the applicable requirements read-only against recorded evidence without rerunning
+checks or editing designs. The shared rules take precedence over conflicting
+instructions from other skills: use available local or MCP design sources and
+actually reuse existing tokens, components and approved screens rather than magic
+values or lookalikes; surface unresolved material contradictions; require
+source-first design and explicit approval only for wholly reference-free new
+screens/states when a source exists; and keep completion checks to affected screens
+and shared elements. An explicit decision in the briefing governs the design
+decision it addresses, no vendor or platform is required, and no role gains
+authority to change or delete the shared design system.
+
+Kiki owns only the single `## Kiki managed design-system rules (v1)` section.
+Custom additions are supported before that section or under a later `##` heading.
+Do not place them inside the section or under a later `#` or Setext heading: that
+text is inside the Kiki-owned span and is replaced when the canonical section
+changes. `kiki update` replaces only that span and preserves every other byte; a
+current file is a no-op. Previous bytes of an updated file are backed up under
+`<global OpenCode config>/kiki/backups/<uuid>/` with the existing manifest. A
+failed transaction restores the file, and a rolled-back fresh install can leave
+empty `skills/kiki-gui-skill/` directories.
+
+Unrecognized same-name content is kept, never overwritten. Update prints
+`[pending] <path>: <reason>; skill kept.` with one of these fixed reasons: invalid
+UTF-8; missing or malformed frontmatter; no recognizable `name` or a different
+name; missing managed heading; duplicated or ambiguous managed heading (including a
+custom `##` title beginning with “Kiki managed design-system rules”); or an unsafe
+boundary caused by an unclosed fence or comment. Repair the file — for example,
+restore its frontmatter/heading, rename the custom heading, or close the fence —
+and rerun update. There is no force overwrite, and `--overwrite-prompts` does not
+affect this skill. If `skills/`, its `kiki-gui-skill/` child or `SKILL.md` is a
+symlink or other non-regular node, install/update aborts before any write instead
+of following, deleting or replacing it.
+
+Existing installations gain the four prompt triggers only when those differing
+prompt bodies are overwritten during update; kept or custom prompts can remain
+without the trigger. Doctor checks only that the skill file exists on disk (missing
+guidance: `run kiki update`). It does not audit whether the managed section is
+current or whether a running session loaded it. Treat update output, not the
+doctor line, as the content-currency signal.
 
 ## Using Kiki in OpenCode
 
@@ -451,7 +506,13 @@ evidence-based review contract. This is prompt-level guidance, not a sandbox:
 the native permission arrays and the wall-clock watchdog remain the mechanical
 backstops, and the transcript is the final backstop.
 
-**Reviewer report.** The reviewer reports exactly one verdict: `PASS`,
+**Reviewer report.** The reviewer writes and saves the required review document
+under `.agentic/reviews/*` before returning a verdict, and returns the saved path
+with it; a verdict without its saved report is not a completed review. If the save
+is denied, it reports `PERMISSION_BLOCKED: <command>` with the intended report
+path, keeps any verdict text explicitly provisional and never presents it as a
+saved review, and does not switch tools, delegate or work around the denial. The
+reviewer reports exactly one verdict: `PASS`,
 `PASS_WITH_NOTES` or `FAIL`; there is no binary or fourth verdict. Each `FAIL`
 item carries `Reason` (`implementation` | `plan` | `spec` | `user-decision` |
 `environment/permission`), `Severity` (`critical` | `major` | `minor`) and
@@ -466,12 +527,16 @@ document, while the task's phase/progress prose keeps only a short reference to
 that document — the notes are not duplicated there and never go in `reviewNotes`
 (reserved for unresolved issues).
 
-**Routing.** `FAIL` + `implementation` earns exactly one fix round with the
-original builder, then re-review. `FAIL` + `plan` sends the plan back to the
-planner with no fix round, and every substantial revised plan passes the reviewer
-loop before implementation resumes; a mechanical revision (typos, formatting or
-wording that does not change requirements, scope or technical choices) needs no
-new review. `FAIL` + `spec` or `user-decision` stops and asks
+**Routing.** A reviewer verdict is accepted only with the saved review document
+it names under `.agentic/reviews/*`; a verdict without a saved report is not
+accepted — no completion, no `documentation.status` resolution, no historian
+dispatch and no report backfill or synthesis — and the existing no-retry rule for
+a report-save `PERMISSION_BLOCKED` stands. `FAIL` + `implementation` earns exactly
+one fix round with the original builder, then re-review. `FAIL` + `plan` sends
+the plan back to the planner with no fix round, and every substantial revised plan
+passes the reviewer loop before implementation resumes; a mechanical revision
+(typos, formatting or wording that does not change requirements, scope or
+technical choices) needs no new review. `FAIL` + `spec` or `user-decision` stops and asks
 the user directly. `FAIL` + `environment/permission` is terminal: no retry and
 no workaround. A second failure on the same task is classified before spending
 escalation: `user-decision` and `environment/permission` are user-only and stop
@@ -511,6 +576,19 @@ fits the change, without rerunning them, and the orchestrator runs no project
 checks. A builder that cannot proceed reports the explicit `BLOCKED` form
 (`Blocker:`, `Tried:`, `Need:`) and stops; silent retry and workaround are
 forbidden.
+
+Before relying on a check, builders preflight the impacted verification and its
+prerequisites, prefer the project's existing checks, and create scratch inputs
+with the native file tools from the outset. Each passed, failed or not-run check
+names the safe command or tool and a reason — policy denial, missing environment,
+or not attempted — and a blocked or unrun check is never presented as success. A
+browser-based RED check requires equivalent post-fix browser evidence, or the
+work is incomplete unless the user explicitly waives that evidence. Missing safe
+test configuration is an environment blocker: report `BLOCKED` naming the missing
+setting or variable and the safe owner action only; do not read, copy, source or
+print env files, and do not fall back to an ambient database. A user-resolved
+blocker is resumed only when the user explicitly says it is resolved and asks to
+continue.
 
 **Standing checks.** In every review the reviewer also looks for silent scope
 creep — unrequested features, widened permissions, new dependencies, extra
@@ -633,7 +711,10 @@ It does not repair an already running or stuck OpenCode session.
   OpenCode default and never fails a fresh install. Credential status is
   presence/metadata only. Required skills are checked as files on disk; missing skills,
   name drift, duplicate copies and superpowers versions are warnings/info and never
-  change the exit code. Skill presence does not confirm live plugin registration.
+  change the exit code. This includes the bundled `kiki-gui-skill`, whose missing
+  guidance is `run kiki update` and which is excluded from Superpowers version
+  inference. Doctor does not audit the skill's managed content or confirm live plugin
+  registration.
 - `kiki verify <file>`: checks Markdown for unfinished markers or checklist items.
 - `kiki stats [path]`: read-only summary of the opt-in metadata ledger, the
   configured health log and existing task-registry references. It makes no model
@@ -791,7 +872,9 @@ release is explicitly authorized.
 | `kiki-historian` | Updates project documentation |
 
 The eight agents load Superpowers skills for brainstorming, planning, implementation, TDD
-and review. Role-based baseline permissions live only in global
+and review. The brainstormer, planner, GUI designer and reviewer also load the bundled
+`kiki-gui-skill` for UI work (see [Bundled GUI design skill](#bundled-gui-design-skill)).
+Role-based baseline permissions live only in global
 `agents.<id>.permissions`; the shared `git push` ask and the 14 secret policy
 denials live in managed top-level fragments. Agent Markdown has no permission
 fields. Project configs contain validated additions rather than generated copies
