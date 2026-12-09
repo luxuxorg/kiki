@@ -31,9 +31,9 @@ describe('global permission baseline and prompts', () => {
 
   const WORKTREE_SENTENCE = 'Die Regeln aus Main gelten auch im Worktree.';
   const BEHAVIOR_HEADING = '## Kiki baseline behavior (v1)';
-  const CONSENT = 'Behavioral rule: Do not circumvent publishing/Deploy-route approval via scripts, wrappers, alternate tools, APIs, or delegation. Request approval for the intended publishing operation. If approval is rejected, do not retry or work around it; report PERMISSION_BLOCKED: <command> and stop.';
+  const CONSENT = 'Behavioral rule: Do not circumvent publishing/Deploy-route approval via scripts, wrappers, alternate tools, APIs, or delegation. Request approval for the intended publishing operation. If approval is rejected, do not retry or work around it; report `PERMISSION_BLOCKED: <command>` with your role, effective Location, target and the denied call — never secret content — and stop the affected step; the orchestrator owns recovery.';
   const TOOL_LINES: Record<string, string> = {
-    orchestrator: 'Verhaltensregel: Kein Web, kein MCP, kein Code Mode; Delegation nur an die sieben Kiki-Rollen.',
+    orchestrator: 'Verhaltensregel: Kein Web, kein MCP, kein Code Mode; Delegation nur an die sieben Kiki-Rollen. Ausnahme: ein einzelner nativer `tools.opencode.session.move`-Aufruf für die eigene Sitzung, wenn er ausschließlich über Code Mode erreichbar ist; kein sonstiger Code Mode.',
     brainstormer: 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.',
     planner: 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.',
     implementer: 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.',
@@ -79,6 +79,13 @@ Do not circumvent publishing-route approval via scripts, wrappers, alternate too
     expect(once.split(CONSENT).length - 1).toBe(1);
     expect(once).not.toContain('Do not circumvent publishing-route approval');
     expect(withBaselineBehaviorPrompt(once, 'kiki-planner')).toBe(once);
+
+    const previousConsent = 'Behavioral rule: Do not circumvent publishing/Deploy-route approval via scripts, wrappers, alternate tools, APIs, or delegation. Request approval for the intended publishing operation. If approval is rejected, do not retry or work around it; report PERMISSION_BLOCKED: <command> and stop.';
+    const fromPrevious = withBaselineBehaviorPrompt(`Custom body.\n\n${previousConsent}\n`, 'kiki-planner');
+    expect(fromPrevious).toContain(CONSENT);
+    expect(fromPrevious.split(CONSENT).length - 1).toBe(1);
+    expect(fromPrevious).not.toContain(previousConsent);
+    expect(withBaselineBehaviorPrompt(fromPrevious, 'kiki-planner')).toBe(fromPrevious);
 
     const crlf = custom.split('\n').join('\r\n');
     const crlfOnce = withBaselineBehaviorPrompt(crlf, 'kiki-reviewer');

@@ -69,8 +69,8 @@ describe('global update command', () => {
     const guiDesigner = readFileSync(join(global, 'agents/kiki-gui-designer.md'), 'utf8');
 
     expect(reviewer).toContain('save it before returning a verdict');
-    expect(reviewer).toContain('`PERMISSION_BLOCKED: <command>` with the intended report path');
-    expect(orchestrator).toContain('A verdict without a saved report is not accepted');
+    expect(reviewer).toContain('`PERMISSION_BLOCKED: <command>` with your role, effective Location, target and the intended main report path');
+    expect(orchestrator).toContain('A verdict without a saved main report is not accepted');
     expect(orchestrator).toContain('do not write, backfill or synthesize the report yourself');
     for (const prompt of [implementer, guiDesigner]) {
       expect(prompt).toContain('Preflight the impacted verification and its prerequisites');

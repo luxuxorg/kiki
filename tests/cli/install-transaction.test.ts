@@ -471,7 +471,7 @@ Second.
     installGlobalFiles(global);
     const reviewer = agentMarkdown(global, 'kiki-reviewer');
     const legacyConsent = 'Do not circumvent publishing-route approval via scripts, wrappers, alternate tools, APIs, or delegation. Request approval for the intended publishing operation. If approval is rejected, do not retry or work around it; report PERMISSION_BLOCKED: <command> and stop.';
-    const consent = 'Behavioral rule: Do not circumvent publishing/Deploy-route approval via scripts, wrappers, alternate tools, APIs, or delegation. Request approval for the intended publishing operation. If approval is rejected, do not retry or work around it; report PERMISSION_BLOCKED: <command> and stop.';
+    const consent = 'Behavioral rule: Do not circumvent publishing/Deploy-route approval via scripts, wrappers, alternate tools, APIs, or delegation. Request approval for the intended publishing operation. If approval is rejected, do not retry or work around it; report `PERMISSION_BLOCKED: <command>` with your role, effective Location, target and the denied call — never secret content — and stop the affected step; the orchestrator owns recovery.';
     const toolLine = 'Verhaltensregel: Web-Recherche, MCP und Code Mode sind für lesende Prüfungen erlaubt. Keine Änderungen am Prüfgegenstand, keine Delegation, keine Umgehung von Berechtigungen.';
     writeFileSync(reviewer, `---
 description: custom reviewer
@@ -526,7 +526,7 @@ ${legacyConsent}
   it('conflicting_behavior_section_is_replaced', () => {
     installGlobalFiles(global);
     const reviewer = agentMarkdown(global, 'kiki-reviewer');
-    const consent = 'Behavioral rule: Do not circumvent publishing/Deploy-route approval via scripts, wrappers, alternate tools, APIs, or delegation. Request approval for the intended publishing operation. If approval is rejected, do not retry or work around it; report PERMISSION_BLOCKED: <command> and stop.';
+    const consent = 'Behavioral rule: Do not circumvent publishing/Deploy-route approval via scripts, wrappers, alternate tools, APIs, or delegation. Request approval for the intended publishing operation. If approval is rejected, do not retry or work around it; report `PERMISSION_BLOCKED: <command>` with your role, effective Location, target and the denied call — never secret content — and stop the affected step; the orchestrator owns recovery.';
     writeFileSync(reviewer, `---
 description: custom
 mode: subagent

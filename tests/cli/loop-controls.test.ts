@@ -494,8 +494,8 @@ describe('report persistence, missing-report acceptance, and verification prefli
       expect(body, `${label}: verdict without a saved report is incomplete`).toContain(
         'A verdict without its saved `.agentic/reviews/*` report is not a completed review',
       );
-      expect(body, `${label}: denied save names the intended report path`).toContain(
-        '`PERMISSION_BLOCKED: <command>` with the intended report path',
+      expect(body, `${label}: denied save names role, Location and main path`).toContain(
+        '`PERMISSION_BLOCKED: <command>` with your role, effective Location, target and the intended main report path',
       );
       expect(body, `${label}: denied save verdict is provisional only`).toContain(
         'keep any verdict text explicitly provisional',
@@ -504,7 +504,7 @@ describe('report persistence, missing-report acceptance, and verification prefli
         'never present it as a saved review',
       );
       expect(body, `${label}: no tool switch around a denial`).toContain(
-        'Do not switch tools, delegate or work around the denial.',
+        'Do not switch tools, delegate or work around the denial; the orchestrator owns recovery.',
       );
     }
   });
@@ -513,11 +513,11 @@ describe('report persistence, missing-report acceptance, and verification prefli
     for (const [label, config] of CONFIGS) {
       const body = bodyOf(generateOrchestratorTemplate(config));
 
-      expect(body, `${label}: verdict requires its saved review document`).toContain(
-        'Accept a reviewer verdict only with the saved review document it names under `.agentic/reviews/*`.',
+      expect(body, `${label}: verdict requires its saved main review document`).toContain(
+        'Accept a reviewer verdict only with the saved review document it names under `.agentic/reviews/*` in the main checkout.',
       );
-      expect(body, `${label}: missing report is not accepted`).toContain(
-        'A verdict without a saved report is not accepted',
+      expect(body, `${label}: missing main report is not accepted`).toContain(
+        'A verdict without a saved main report is not accepted',
       );
       expect(body, `${label}: missing report blocks completion`).toContain(
         'do not mark the task complete',
@@ -531,11 +531,11 @@ describe('report persistence, missing-report acceptance, and verification prefli
       expect(body, `${label}: no report backfill`).toContain(
         'do not write, backfill or synthesize the report yourself',
       );
-      expect(body, `${label}: report-save permission block keeps no-retry`).toContain(
-        'Keep the existing no-retry rule for a report-save `PERMISSION_BLOCKED`.',
+      expect(body, `${label}: report-save permission block stays provisional for recovery`).toContain(
+        'A report-save `PERMISSION_BLOCKED` keeps the verdict provisional; classify it under Permission Block Recovery',
       );
-      expect(body, `${label}: existing permission override retained`).toContain(
-        '**Permission block override:** if a subagent reports `PERMISSION_BLOCKED: <command>`, do not retry; report the blocked command and stop.',
+      expect(body, `${label}: permission block handling classifies before recovery`).toContain(
+        '**Permission block handling:** if a subagent reports `PERMISSION_BLOCKED: <command>`, do not resend the same prompt. Classify the evidence under Permission Block Recovery',
       );
     }
   });
@@ -558,7 +558,7 @@ describe('report persistence, missing-report acceptance, and verification prefli
           'do not assemble them through compound shell commands',
         );
         expect(body, `${label} ${role}: denied shell is a permission block`).toContain(
-          'If a shell operation is denied, report `PERMISSION_BLOCKED: <command>` and stop instead of switching tools, delegating or working around it.',
+          'If a shell operation is denied, report `PERMISSION_BLOCKED: <command>` with your role, effective Location, target and the denied call — never secret content — and stop the affected step instead of switching tools, delegating or working around it; the orchestrator owns recovery.',
         );
         expect(body, `${label} ${role}: user-resolved blocker is not a retry`).toContain(
           'A user-resolved blocker is not an autonomous retry',
@@ -626,16 +626,19 @@ describe('report persistence, missing-report acceptance, and verification prefli
       const workflow = generateWorkflowTemplate(config);
 
       expect(workflow, `${label}: workflow reviewer saves report first`).toContain(
-        'The reviewer saves the required review document before returning the verdict',
+        'The reviewer saves the required review document in the main checkout before returning the verdict',
       );
       expect(workflow, `${label}: workflow report-save denial is a permission block`).toContain(
         'a report-save denial reports `PERMISSION_BLOCKED: <command>`',
       );
       expect(workflow, `${label}: workflow missing report is not accepted`).toContain(
-        'accepts a verdict only with its saved review document',
+        'accepts a verdict only with its saved main report',
       );
       expect(workflow, `${label}: workflow no report backfill`).toContain(
         'no documentation, completion or report backfill follows',
+      );
+      expect(workflow, `${label}: workflow recovery and explicit lift`).toContain(
+        'A `PERMISSION_BLOCKED` report is evidence, not an automatic terminal failure.',
       );
       expect(workflow, `${label}: workflow builder preflight`).toContain(
         'Builders preflight the impacted checks and their prerequisites',
@@ -896,8 +899,8 @@ describe('orchestrator routing, ownership, and caps', () => {
       expect(body, `${label}: user-decision stops for user`).toContain(
         '**FAIL + Reason `user-decision`** → stop and ask the user',
       );
-      expect(body, `${label}: environment/permission is terminal`).toContain(
-        '**FAIL + Reason `environment/permission`** → terminal: no retry, no workaround',
+      expect(body, `${label}: environment/permission stops automatic work`).toContain(
+        '**FAIL + Reason `environment/permission`** → stop automatic work for that operation: no same-prompt retry and no workaround',
       );
 
       expect(body, `${label}: second FAIL classifies before escalation`).toContain(
@@ -926,21 +929,21 @@ describe('orchestrator routing, ownership, and caps', () => {
     }
   });
 
-  it('R5_terminal_dispatch_reports_never_retry', () => {
+  it('R5_non_resend_and_bounded_permission_recovery', () => {
     for (const [label, config] of CONFIGS) {
       const body = bodyOf(generateOrchestratorTemplate(config));
 
-      expect(body, `${label}: exact permission override preserved`).toContain(
-        '**Permission block override:** if a subagent reports `PERMISSION_BLOCKED: <command>`, do not retry; report the blocked command and stop.',
+      expect(body, `${label}: permission block handling replaces the override`).toContain(
+        '**Permission block handling:** if a subagent reports `PERMISSION_BLOCKED: <command>`, do not resend the same prompt.',
       );
-      expect(body, `${label}: terminal outcomes are never retried`).toContain(
-        'Terminal dispatch outcomes are never retried with the same prompt',
+      expect(body, `${label}: dispatch outcomes never resend the same prompt`).toContain(
+        'These outcomes never resend the same prompt',
       );
-      expect(body, `${label}: BLOCKED is terminal`).toContain('a `BLOCKED` report');
-      expect(body, `${label}: PERMISSION_BLOCKED is terminal`).toContain(
-        'a `PERMISSION_BLOCKED` report',
+      expect(body, `${label}: BLOCKED report is not resent`).toContain('a `BLOCKED` report');
+      expect(body, `${label}: PERMISSION_BLOCKED allows one corrected dispatch`).toContain(
+        'a `PERMISSION_BLOCKED` report; it may receive at most one corrected dispatch to the proper existing owner and Location under Permission Block Recovery',
       );
-      expect(body, `${label}: planner/user-routed FAIL is terminal`).toContain(
+      expect(body, `${label}: planner/user-routed FAIL is not resent`).toContain(
         'a FAIL routed to the planner or the user',
       );
       expect(body, `${label}: only non-BLOCKED empty/failed results retry`).toContain(
@@ -948,6 +951,18 @@ describe('orchestrator routing, ownership, and caps', () => {
       );
       expect(body, `${label}: retries the same prompt once`).toContain(
         'retry once with the same prompt',
+      );
+      expect(body, `${label}: wrong-role/Location correction increments failures once`).toContain(
+        'Increment the existing numeric `failures` field once',
+      );
+      expect(body, `${label}: second denial stops recovery`).toContain(
+        'A second denial for the same blocked handoff, or the same routing failure twice, stops automatic recovery.',
+      );
+      expect(body, `${label}: explicit user lift is bounded`).toContain(
+        'The user may explicitly lift a prior non-secret `PERMISSION_BLOCKED` for a named bounded operation',
+      );
+      expect(body, `${label}: explicit lift never overrides secrets`).toContain(
+        'Secret protections remain absolute even with an explicit lift',
       );
 
       expect(body, `${label}: old unconditional twice-failed escalation removed`).not.toContain(
@@ -975,8 +990,8 @@ describe('orchestrator routing, ownership, and caps', () => {
       expect(body, `${label}: plan ambiguity/bug goes planner then reviewer`).toContain(
         'Plan ambiguity or plan bug → dispatch `kiki-planner`, then the reviewer loop.',
       );
-      expect(body, `${label}: permission/credential/product asks the user`).toContain(
-        'Another role owns the artifact → route to that role, without requesting additional rights.',
+      expect(body, `${label}: wrong role or Location is corrected once; correct denial stops`).toContain(
+        'Another role or effective Location owns the artifact → route once to that existing role at its native Location under Permission Block Recovery, without requesting additional rights; a correct-role/correct-Location denial is not rerouted.',
       );
       expect(body, `${label}: technical deadlock follows the one-escalation limit`).toContain(
         'Technical deadlock → the one-escalation limit above.',
@@ -1012,7 +1027,7 @@ describe('orchestrator routing, ownership, and caps', () => {
       );
       expect(body, `${label}: one escalation per task`).toContain('One escalation per task.');
       expect(body, `${label}: same failure twice stops`).toContain(
-        'The same failure twice stops automatic work.',
+        'The same failure twice stops automatic work; a second denial for the same blocked handoff stops corrected dispatch.',
       );
       expect(body, `${label}: failures counter reused`).toContain(
         'increment the existing numeric `failures` field',

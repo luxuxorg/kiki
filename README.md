@@ -372,13 +372,16 @@ writes are otherwise scoped to each role's project territory.
   and MCP are allowed. The gui-designer may also use Code Mode for MCP-only
   tools such as Penpot. The reviewer may use Web, MCP and Code Mode for
   read-only checks, such as inspecting a Penpot design. The orchestrator's
-  line forbids web, MCP and Code Mode
-  while limiting delegation to the seven Kiki roles; those restrictions bind
-  only the orchestrator, not dispatched roles, and the historian is told no web,
-  no MCP, no delegation and no Code Mode. These are behavioral rules: Web, MCP,
-  delegation, Code Mode and access outside the project are mechanically open at
-  the OpenCode default. The orchestrator's coordination-only limit is likewise
-  prompt-level. No rule here is a containment claim.
+  line forbids web, MCP and Code Mode while limiting delegation to the seven
+  Kiki roles; its only Code Mode exception is a single native
+  `tools.opencode.session.move` call for its own session when that native move
+  is exposed only through Code Mode, and general Code Mode remains forbidden.
+  Those restrictions bind only the orchestrator, not dispatched roles, and the
+  historian is told no web, no MCP, no delegation and no Code Mode. These are
+  behavioral rules: Web, MCP, delegation, Code Mode and access outside the
+  project are mechanically open at the OpenCode default. The orchestrator's
+  coordination-only limit is likewise prompt-level. No rule here is a
+  containment claim.
 - **Managed top-level customs are preserved.** Kiki appends its two marked
   fragments after existing user entries in the global `permissions` and
   `policies` arrays, never rewrites or deduplicates user rules, and recognizes
@@ -389,18 +392,52 @@ writes are otherwise scoped to each role's project territory.
 - **Worktree prompt line.** Every generated role prompt carries the sentence
   “Die Regeln aus Main gelten auch im Worktree.” — a behavioral reminder that the
   main-branch rules also apply in a worktree.
+- **Ownership and Location are dispatch facts.** Before dispatch, the
+  orchestrator determines the artifact's owner and native Location; an absolute
+  path, a shell `cd` or a path named in the prompt is not a Location. Task
+  worktrees are created natively through OpenCode; after creation the orchestrator
+  moves its own session there natively, waits for the effective boundary, then
+  dispatches. The canonical `.agentic/kiki/TASK_REGISTRY.json` stays the single
+  main-owned source and is never copied into a worktree: before a registry write
+  the orchestrator switches its native effective Location back to main, writes
+  there, and returns to the task worktree before any further worktree dispatch.
+  Before a reviewer or escalation main-report dispatch it returns natively to
+  the main checkout and has the reviewer or escalation — not the orchestrator —
+  inspect the target diff read-only and save the report there; those reports
+  stay main-owned even when the reviewed diff is in a task worktree. If a native
+  move is unavailable, denied or cannot be confirmed at the effective boundary,
+  the orchestrator reports the exact Location blocker and dispatches nothing for
+  that target rather than using `cd`, an absolute-path write, copied config,
+  extra rights, a shell/API route, delegation or another agent.
 
 Behavior when a decision is needed:
 
 - Generated prompts tell every agent, as a behavioral rule, not to circumvent
   publishing/Deploy-route approval via scripts, wrappers, alternate tools, APIs
   or delegation; to request approval for the intended publishing operation; and,
-  if approval is rejected, to stop and report `PERMISSION_BLOCKED: <command>`
-  without retry or workaround. The orchestrator does not retry it. The generated
-  consent line names `publishing/Deploy-route approval` and carries a
-  `Behavioral rule:` prefix. Only the exact previously generated line is
-  replaced: a user-edited consent paragraph keeps its own wording, and the
-  canonical line is added alongside it.
+  if approval is rejected, to report `PERMISSION_BLOCKED: <command>` with its
+  role, effective Location, target and the denied call — never secret content —
+  and stop the affected step without retry or workaround; the orchestrator owns
+  recovery. The generated consent line names `publishing/Deploy-route approval`
+  and carries a `Behavioral rule:` prefix. Only the exact previously generated
+  line is replaced: a user-edited consent paragraph keeps its own wording, and
+  the canonical line is added alongside it.
+- A `PERMISSION_BLOCKED` report is evidence, not an automatic terminal failure.
+  Only an evidenced wrong role or wrong Location earns at most one automatic
+  corrective dispatch to the proper existing owner at its native Location,
+  without asking the user and without widening rights; it is new correctly
+  assigned work, not a replay, and increments `failures` once. A real rejection,
+  explicit policy denial, native approval rejection, or denial in the correct
+  role and Location is not automatically rerouted; a second denial for the same
+  blocked handoff stops automatic recovery. Correcting a reviewer report or
+  documentation completes the same review or documentation phase.
+- An explicit user lift of a concrete non-secret `PERMISSION_BLOCKED` for a named
+  bounded operation is a new authorization: invoke the original intended native
+  route afresh and do not repeat the chat confirmation. It is not a rules
+  override, does not grant credentials or bypass a pending or native rejection
+  or a superior restriction, and does not permit an alternate tool, agent, role,
+  shell, API, Location or config. Secret protections remain absolute and are not
+  user-liftable; a persistent native hard deny is named and stops.
 - A native `once` reply proceeds without a second chat approval. Updates remove
   the exact obsolete grant fragment even when the rest of the prompt is kept.
   Authored changes to the legacy fragment are preserved and reported.
@@ -507,12 +544,16 @@ the native permission arrays and the wall-clock watchdog remain the mechanical
 backstops, and the transcript is the final backstop.
 
 **Reviewer report.** The reviewer writes and saves the required review document
-under `.agentic/reviews/*` before returning a verdict, and returns the saved path
-with it; a verdict without its saved report is not a completed review. If the save
-is denied, it reports `PERMISSION_BLOCKED: <command>` with the intended report
-path, keeps any verdict text explicitly provisional and never presents it as a
-saved review, and does not switch tools, delegate or work around the denial. The
-reviewer reports exactly one verdict: `PASS`,
+under `.agentic/reviews/*` in the main checkout before returning a verdict, and
+returns the saved main path with it; a verdict without its saved report is not a
+completed review. Reviewer reports are main-owned even when the reviewed diff is
+in a task worktree; an absolute path or shell `cd` does not define that Location.
+If the save is denied, it reports `PERMISSION_BLOCKED: <command>` with its role,
+effective Location, target and the intended main report path (never secret
+content), stops that step, keeps any verdict text explicitly provisional and
+never presents it as a saved review, and does not switch tools, delegate or work
+around the denial; the orchestrator owns recovery.
+The reviewer reports exactly one verdict: `PASS`,
 `PASS_WITH_NOTES` or `FAIL`; there is no binary or fourth verdict. Each `FAIL`
 item carries `Reason` (`implementation` | `plan` | `spec` | `user-decision` |
 `environment/permission`), `Severity` (`critical` | `major` | `minor`) and
@@ -528,21 +569,31 @@ that document — the notes are not duplicated there and never go in `reviewNote
 (reserved for unresolved issues).
 
 **Routing.** A reviewer verdict is accepted only with the saved review document
-it names under `.agentic/reviews/*`; a verdict without a saved report is not
-accepted — no completion, no `documentation.status` resolution, no historian
-dispatch and no report backfill or synthesis — and the existing no-retry rule for
-a report-save `PERMISSION_BLOCKED` stands. `FAIL` + `implementation` earns exactly
-one fix round with the original builder, then re-review. `FAIL` + `plan` sends
-the plan back to the planner with no fix round, and every substantial revised plan
-passes the reviewer loop before implementation resumes; a mechanical revision
-(typos, formatting or wording that does not change requirements, scope or
-technical choices) needs no new review. `FAIL` + `spec` or `user-decision` stops and asks
-the user directly. `FAIL` + `environment/permission` is terminal: no retry and
-no workaround. A second failure on the same task is classified before spending
-escalation: `user-decision` and `environment/permission` are user-only and stop
-for the user, and an ostensibly technical failure caused by a missing
-credential is treated the same way. Only a technical deadlock dispatches
-escalation, at most once per task.
+it names under `.agentic/reviews/*` in the main checkout; a verdict without a
+saved main report is not accepted — no completion, no `documentation.status`
+resolution, no historian dispatch and no report backfill or synthesis — and a
+report-save `PERMISSION_BLOCKED` keeps the verdict provisional. A provable
+wrong-Location denial may receive the one corrected main-Location reviewer
+dispatch; a denial in the correct role and Location is not automatically
+rerouted and stops for the user. `FAIL` +
+`implementation` earns exactly one fix round with the original builder, then
+re-review. `FAIL` + `plan` sends the plan back to the planner with no fix round,
+and every substantial revised plan passes the reviewer loop before
+implementation resumes; a mechanical revision (typos, formatting or wording that
+does not change requirements, scope or technical choices) needs no new review.
+`FAIL` + `spec` or `user-decision` stops and asks the user directly. `FAIL` +
+`environment/permission` stops automatic work for that operation: no same-prompt
+retry and no workaround; a missing credential or unreachable service stops for
+the user. An evidenced wrong-role/wrong-Location block is recovered once; an
+actual refusal, policy denial, native rejection, or correct-role-and-Location
+denial is not automatically rerouted. A later explicit user authorization for a
+named bounded non-secret operation permits a fresh attempt. A second failure on
+the same task is classified before spending escalation: `user-decision` and a
+genuine `environment/permission` failure are user-only and stop for the user, a
+provable wrong-role/wrong-Location block is recovered once first, and an
+ostensibly technical failure caused by a missing credential is treated as
+user-only. Only a technical deadlock dispatches escalation, at most once per
+task.
 
 **Ownership.** The user approves the spec; plans are machine-owned only while
 the spec's requirements, scope, security intent and acceptance criteria stay
@@ -552,9 +603,14 @@ needs explicit user approval.
 **Escalation.** Escalation reads both review reports, the diff and the builder's
 recorded evidence (registry, health and routing logs on request), may reproduce
 checks in the current tree or a scratch copy under `/tmp/opencode`, and writes
-one report plus at most one optional unapplied patch to `.agentic/reviews/*`. It
-recommends exactly one of Fix with guidance, Rewrite plan, Rewrite spec, Split,
-or Stop-needs-user; rewrite recommendations quote the faulty passage. It does
+one report plus at most one optional unapplied patch to `.agentic/reviews/*` in
+the main checkout. Escalation reports are main-owned even when the diagnosis
+reads a task-worktree diff; main is reached through the orchestrator's native
+Location, never by an absolute path or shell `cd`, and a denied save reports
+`PERMISSION_BLOCKED` with its role, effective Location, target and intended main
+path, without secret content, and stops that step. It recommends exactly one of
+Fix with guidance, Rewrite plan, Rewrite spec, Split, or Stop-needs-user; rewrite
+recommendations quote the faulty passage. It does
 not edit source, publish, perform remote writes, or change permissions —
 prompt-level restrictions, with the review-directory edit grant as the one
 mechanical limit. The orchestrator presents the recommendation to the user;
@@ -653,14 +709,21 @@ separate mandatory documentation completion gate, and the registry keeps state
 and references rather than duplicated report prose.
 
 **Caps and recording.** Prompt-level: at most one dispatch retry (only for a
-non-`BLOCKED` empty or failed result), at most two review rounds per task with
-the one implementation fix round between them, one escalation per task, and the
-same failure twice stops automatic work. Dispatch retries and fix rounds
-increment the existing numeric `failures` field; review rounds, escalation use
-and notes are summarized in phase/progress prose, with no new registry counters
-or schema fields. The 30-minute dispatch timeout and watchdog thresholds remain
-the wall-clock backstop; a token/wall-clock budget engine is deferred, not
-dropped.
+non-`BLOCKED` empty or failed result), at most one wrong-role/Location corrected
+dispatch per blocked handoff, at most two review rounds per task with the one
+implementation fix round between them, one escalation per task, and the same
+failure twice stops automatic work; a second denial for the same blocked
+handoff stops corrected dispatch. Dispatch retries, fix rounds and that one
+correction increment the existing numeric `failures` field; review rounds,
+escalation use and notes are summarized in phase/progress prose, with no new
+registry counters or schema fields. The 30-minute dispatch timeout and watchdog
+thresholds remain the wall-clock backstop; a token/wall-clock budget engine is
+deferred, not dropped.
+
+**Prompt delivery.** These generated-default changes are not live applied:
+existing installations receive them only on the next `kiki update` through the
+existing prompt-refresh path, where a differing body is overwritten by consent
+and kept or custom prompt text is preserved.
 
 **Implementation status (2026-11-13).** The prompt changes and their static
 tests are implemented in `src/cli/config.ts`, `tests/cli/loop-controls.test.ts`

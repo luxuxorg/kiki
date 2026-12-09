@@ -36,6 +36,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- **Role/Location preflight in generated prompts:** the orchestrator now
+  determines each artifact's owner and native Location before dispatch, creates
+  task worktrees natively, moves its own session there and waits for the
+  effective boundary before dispatch. The canonical `.agentic/kiki/TASK_REGISTRY.json`
+  stays the single main-owned source and is never copied into a worktree: the
+  orchestrator switches its native effective Location back to main before a
+  registry write, writes there, and returns to the task worktree before further
+  worktree dispatch. Before a reviewer or escalation report, it returns natively
+  to main and has the reviewer or escalation — not the orchestrator — inspect
+  the target diff read-only and save the report there. Reviewer and escalation
+  reports are main-owned even when the reviewed diff is in a task worktree; an
+  absolute path, shell `cd` or a path named in the prompt is not a Location, and
+  copied config, extra rights or another route do not define one. The
+  orchestrator's only Code Mode exception is a single native
+  `tools.opencode.session.move` call for its own session when
+  that move is exposed only through Code Mode; all other Code Mode restrictions
+  are unchanged. No native permissions, secret policy or dependencies changed.
+
 - **Verification boundaries in generated prompts and workflow:** the shared
   implementer/GUI-designer handoff and the generated workflow now require a
   builder to preflight the impacted checks and their prerequisites, prefer the
@@ -62,6 +80,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- **Bounded permission-block recovery:** a `PERMISSION_BLOCKED` report now
+  carries the role, effective Location, target and denied call without secret
+  content and stops the affected step. An evidenced wrong role or wrong Location
+  gets at most one automatic corrective dispatch to the proper existing owner at
+  its native Location, without asking the user and without widening rights; a
+  real rejection, explicit policy denial, native rejection, or denial in the
+  correct role and Location is not automatically rerouted. A user's explicit
+  lift of a concrete non-secret block is a new bounded authorization through the
+  original native route, not a rules override or duplicate chat confirmation;
+  secret protections remain absolute and not user-liftable. The generated
+  defaults reach existing installations only through the existing `kiki update`
+  prompt refresh, which preserves kept or custom prompt bodies; no live update
+  was performed. The final build exited 0; no runtime verification, tests, lint
+  or audit was run.
 - The orchestrator can dispatch paid comparison runs when the user explicitly
   approves charges for that run.
 - The reviewer can use Code Mode for read-only checks, including inspecting

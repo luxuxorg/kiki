@@ -170,7 +170,7 @@ const publishAskPatterns = [
 ];
 
 const noCircumventionLine =
-  'Behavioral rule: Do not circumvent publishing/Deploy-route approval via scripts, wrappers, alternate tools, APIs, or delegation. Request approval for the intended publishing operation. If approval is rejected, do not retry or work around it; report PERMISSION_BLOCKED: <command> and stop.';
+  'Behavioral rule: Do not circumvent publishing/Deploy-route approval via scripts, wrappers, alternate tools, APIs, or delegation. Request approval for the intended publishing operation. If approval is rejected, do not retry or work around it; report `PERMISSION_BLOCKED: <command>` with your role, effective Location, target and the denied call — never secret content — and stop the affected step; the orchestrator owns recovery.';
 
 const researchRoles = new Set(['brainstormer', 'planner']);
 // Roles whose pre-existing narrow external-directory grants are retained after
@@ -425,11 +425,10 @@ describe('ordered native permission translation', () => {
       expect(body.split(noCircumventionLine).length - 1, `${role}: instruction appears once`).toBe(1);
     }
 
-    // The orchestrator's own retry instruction must be explicitly overridden
-    // for permission blocks, not left to the generic "Retry once" rule.
+    // A permission block is classified for bounded recovery, not blindly resent.
     const orchestrator = bodyOf(generateOrchestratorTemplate(DEFAULT_CONFIG));
-    expect(orchestrator).toContain('**Permission block override:**');
-    expect(orchestrator).toContain('do not retry; report the blocked command and stop');
+    expect(orchestrator).toContain('**Permission block handling:**');
+    expect(orchestrator).toContain('do not resend the same prompt');
   });
 
   it('prompt_bodies_preserve_native_delegation_contract', () => {
@@ -472,7 +471,7 @@ describe('ordered native permission translation', () => {
       expect(orchestrator, label).toContain(
         'Subagents MUST NOT dispatch other subagents; nested delegation is forbidden',
       );
-      expect(orchestrator, label).toContain('**Permission block override:**');
+      expect(orchestrator, label).toContain('**Permission block handling:**');
       expect(orchestrator, label).not.toContain('`task` tool');
       expect(orchestrator, label).not.toContain('subagent_type');
 
