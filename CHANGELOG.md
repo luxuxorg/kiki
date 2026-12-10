@@ -48,11 +48,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   the target diff read-only and save the report there. Reviewer and escalation
   reports are main-owned even when the reviewed diff is in a task worktree; an
   absolute path, shell `cd` or a path named in the prompt is not a Location, and
-  copied config, extra rights or another route do not define one. The
-  orchestrator's only Code Mode exception is a single native
-  `tools.opencode.session.move` call for its own session when
-  that move is exposed only through Code Mode; all other Code Mode restrictions
-  are unchanged. No native permissions, secret policy or dependencies changed.
+  copied config, extra rights or another route do not define one. When native
+  worktree creation and the session move are reachable only through Code Mode,
+  the only Code Mode exception is exactly one intended native call per Code Mode
+  action: first `tools.opencode.worktree_create`, then a separate
+  `tools.opencode.session.move` for the orchestrator's own session, with the
+  effective boundary awaited before dispatch. Arbitrary JavaScript, search,
+  other tools and general Code Mode remain forbidden. No native permissions,
+  secret policy or dependencies changed.
 
 - **Verification boundaries in generated prompts and workflow:** the shared
   implementer/GUI-designer handoff and the generated workflow now require a

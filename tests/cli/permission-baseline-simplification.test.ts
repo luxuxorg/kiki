@@ -33,7 +33,7 @@ describe('global permission baseline and prompts', () => {
   const BEHAVIOR_HEADING = '## Kiki baseline behavior (v1)';
   const CONSENT = 'Behavioral rule: Do not circumvent publishing/Deploy-route approval via scripts, wrappers, alternate tools, APIs, or delegation. Request approval for the intended publishing operation. If approval is rejected, do not retry or work around it; report `PERMISSION_BLOCKED: <command>` with your role, effective Location, target and the denied call — never secret content — and stop the affected step; the orchestrator owns recovery.';
   const TOOL_LINES: Record<string, string> = {
-    orchestrator: 'Verhaltensregel: Kein Web, kein MCP, kein Code Mode; Delegation nur an die sieben Kiki-Rollen. Ausnahme: ein einzelner nativer `tools.opencode.session.move`-Aufruf für die eigene Sitzung, wenn er ausschließlich über Code Mode erreichbar ist; kein sonstiger Code Mode.',
+    orchestrator: 'Verhaltensregel: Kein Web, kein MCP, kein Code Mode; Delegation nur an die sieben Kiki-Rollen. Ausnahme: pro Code-Mode-Execute-Aktion genau ein beabsichtigter nativer Aufruf, zuerst `tools.opencode.worktree_create` und danach getrennt ein `tools.opencode.session.move` für die eigene Sitzung, jeweils nur wenn ausschließlich über Code Mode erreichbar; kein beliebiges JS, Suchen, andere Tools oder sonstiger Code Mode; nach dem Move die effektive Grenze abwarten, bevor dispatcht wird.',
     brainstormer: 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.',
     planner: 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.',
     implementer: 'Verhaltensregel: Web-Recherche und MCP sind erlaubt; keine Delegation, kein Code Mode.',

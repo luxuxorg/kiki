@@ -373,9 +373,12 @@ writes are otherwise scoped to each role's project territory.
   tools such as Penpot. The reviewer may use Web, MCP and Code Mode for
   read-only checks, such as inspecting a Penpot design. The orchestrator's
   line forbids web, MCP and Code Mode while limiting delegation to the seven
-  Kiki roles; its only Code Mode exception is a single native
-  `tools.opencode.session.move` call for its own session when that native move
-  is exposed only through Code Mode, and general Code Mode remains forbidden.
+  Kiki roles; when native worktree creation and the session move are reachable
+  only through Code Mode, its only Code Mode exception is exactly one intended
+  native call per Code Mode action — first `tools.opencode.worktree_create`,
+  then a separate `tools.opencode.session.move` for its own session, with the
+  effective boundary awaited before dispatch — and arbitrary JavaScript,
+  search, other tools and general Code Mode remain forbidden.
   Those restrictions bind only the orchestrator, not dispatched roles, and the
   historian is told no web, no MCP, no delegation and no Code Mode. These are
   behavioral rules: Web, MCP, delegation, Code Mode and access outside the
