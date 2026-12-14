@@ -380,7 +380,7 @@ describe('builder evidence handoff and explicit blocking', () => {
       'Do not rerun build, test, lint, or security checks',
     );
     expect(reviewer, 'reviewer judges the diff and recorded evidence').toContain(
-      'Judge the diff or plan plus the recorded evidence.',
+      'Judge the diff, plan or spec draft plus the recorded evidence.',
     );
     expect(reviewer, 'reviewer uses the recorded command output').toContain(
       'judge the exact command output the implementer recorded',
@@ -1568,6 +1568,97 @@ describe('necessity gate criteria and delivery boundaries', () => {
           'Necessity',
         );
       }
+    }
+  });
+});
+
+describe('spec review, dispatch handover and scope reductions', () => {
+  it('orchestrator_hands_over_the_user_task_and_labels_added_context', () => {
+    for (const [label, config] of CONFIGS) {
+      const orchestrator = bodyOf(generateOrchestratorTemplate(config));
+      const workflow = generateWorkflowTemplate(config);
+
+      expect(orchestrator, `${label}: handover rule`).toContain(
+        "**Hand over the task, not a scope.** Every dispatch to the brainstormer, planner, builder or reviewer carries the user's task statement and the user's later instructions in the user's own words (quoted, without secret content), marked as such. Do not replace them with a requirements list of your own, and do not add requirements, mechanisms or tests in your own name; context you add is labelled as orchestrator context, never as a user requirement.",
+      );
+      expect(workflow, `${label}: workflow handover`).toContain(
+        "Every dispatch to the brainstormer, planner, builder or reviewer carries the user's task statement and the user's later instructions in the user's own words",
+      );
+      expect(workflow, `${label}: workflow labels orchestrator context`).toContain(
+        'labelled as orchestrator context, never as a user requirement',
+      );
+    }
+  });
+
+  it('orchestrator_requests_spec_review_before_spec_approval', () => {
+    for (const [label, config] of CONFIGS) {
+      const orchestrator = bodyOf(generateOrchestratorTemplate(config));
+      const workflow = generateWorkflowTemplate(config);
+
+      expect(orchestrator, `${label}: brainstorm step with spec review`).toContain(
+        '2. **Brainstorm:** Dispatch `kiki-brainstormer`. Before each request for spec approval, dispatch `kiki-reviewer` for the spec review of the current draft, unless the user explicitly declines that review.',
+      );
+      expect(workflow, `${label}: workflow spec review before approval`).toContain(
+        'Before each request for spec approval, the orchestrator dispatches `kiki-reviewer` for the spec review of the current draft, unless the user explicitly declines that review.',
+      );
+      expect(workflow, `${label}: workflow spec path`).toContain(`${config.paths.specs}...`);
+      expect(workflow, `${label}: existing review report path`).toContain('.agentic/reviews/*');
+      expect(workflow, `${label}: existing verdict routing`).toContain(
+        'the orchestrator applies the existing verdict and Reason routing',
+      );
+    }
+  });
+
+  it('reviewer_necessity_covers_draft_spec_review_baseline', () => {
+    const paragraph =
+      "In a spec review of a not-yet-approved draft, the baseline is the user's task wording handed over with the dispatch, not the draft itself: each draft element that traces neither to that wording nor to a project guardrail or a security requirement the user stated is an addition, and is checked on its own against the null/reuse alternative and the smallest sufficient change. Spec approval settles the goals the user decided; it does not settle the necessity of the technical means, which remain subject to this check at plan review.";
+    for (const [label, config] of CONFIGS) {
+      const reviewer = bodyOf(generateReviewerTemplate(config));
+      const workflow = generateWorkflowTemplate(config);
+
+      expect(reviewer, `${label}: all three review types`).toContain(
+        'In every spec review, plan review and final review, check the spec (the draft in a spec review; the approved spec otherwise), plan and delivered code substance against:',
+      );
+      expect(reviewer, `${label}: draft baseline paragraph`).toContain(paragraph);
+      expect(workflow, `${label}: workflow all three review types`).toContain(
+        'The reviewer applies the same necessity criteria in every spec review, plan review and final review',
+      );
+      expect(workflow, `${label}: workflow draft baseline paragraph`).toContain(paragraph);
+      expect(reviewer, `${label}: old approved-only necessity scope removed`).not.toContain(
+        'In every plan review and final review, check the approved spec',
+      );
+      expect(workflow, `${label}: old workflow necessity scope removed`).not.toContain(
+        'in every plan review and final review, from existing spec/plan/code substance',
+      );
+      expect(reviewer, `${label}: spec review compares to handed-over task wording`).toContain(
+        "For a spec review, compare the draft spec against the user's task wording handed over with the dispatch and quote the draft passages your verdict depends on.",
+      );
+    }
+  });
+
+  it('scope_reductions_edit_draft_and_authorize_cutting_only_affected_scope', () => {
+    const brainstormerRule =
+      'When the user narrows the task or requests a reduction, edit the current spec draft: remove the cut requirements, mechanisms and acceptance criteria, and rewrite affected sections to describe only the remaining scope. Do not keep removed scope as historical text or merely append a change note. Preserve untouched requirements and security boundaries; earlier versions remain in version control and review history.';
+    const orchestratorRule =
+      "A user instruction that narrows the task replaces the affected earlier requirements and authorizes cutting the spec accordingly. Ask for spec approval on the draft itself, name every element beyond the user's request, and do not offer a summary that omits checks or mechanisms as an approval basis.";
+    for (const [label, config] of CONFIGS) {
+      const orchestrator = bodyOf(generateOrchestratorTemplate(config));
+      const brainstormer = bodyOf(generateBrainstormerTemplate(config));
+      const workflow = generateWorkflowTemplate(config);
+
+      expect(orchestrator, `${label}: orchestrator scope-reduction authorization`).toContain(
+        orchestratorRule,
+      );
+      expect(brainstormer, `${label}: brainstormer edits the draft`).toContain(brainstormerRule);
+      expect(workflow, `${label}: workflow scope-reduction authorization`).toContain(
+        'A user instruction that narrows the task replaces the affected earlier requirements and authorizes cutting the spec accordingly',
+      );
+      expect(workflow, `${label}: workflow draft edit removes cut scope`).toContain(
+        'the brainstormer edits the current draft to remove cut requirements, mechanisms and acceptance criteria and rewrites affected sections to describe only the remaining scope',
+      );
+      expect(workflow, `${label}: workflow removed scope is not historized`).toContain(
+        'Removed scope is not kept as historical text or only as a change note',
+      );
     }
   });
 });
