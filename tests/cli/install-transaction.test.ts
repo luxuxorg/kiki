@@ -34,7 +34,6 @@ vi.mock('fs', async (importOriginal) => {
 
 const { initializeProjectAgents, installGlobalFiles, parseAgent, readOpenCodeSettings } = await import('../../src/cli/opencode-config');
 const { DEFAULT_CONFIG, generateAgentPermissions, generateGlobalPermissions, PERMISSION_REQUEST_FRAGMENT } = await import('../../src/cli/config');
-const { HISTORICAL_GENERATED_SEQUENCES } = await import('../../src/cli/permission-consolidation');
 import type { PermissionRule } from '../../src/cli/opencode-config';
 
 const AGENTS = [
@@ -357,13 +356,16 @@ Existing body.
   });
 
   it('historical_global_markdown_preflight_converges', () => {
+    const fixtureHistory = (JSON.parse(readFileSync(
+      new URL('../fixtures/kiki-permission-history.json', import.meta.url), 'utf8',
+    )) as { agents: Record<string, PermissionRule[][]> }).agents;
     installGlobalFiles(global);
     const canonical = generateAgentPermissions();
     for (const name of AGENTS) {
       const markdown = agentMarkdown(global, name);
       writeFileSync(markdown, addPermissions(
         readFileSync(markdown, 'utf8'),
-        HISTORICAL_GENERATED_SEQUENCES[name][0],
+        fixtureHistory[name][0],
       ));
     }
 

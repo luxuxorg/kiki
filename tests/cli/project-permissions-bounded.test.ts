@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { projectPermissionRules } from '../../src/cli/oc2-permissions';
 import { DEFAULT_CONFIG, generateAgentPermissions } from '../../src/cli/config';
-import { HISTORICAL_GENERATED_SEQUENCES } from '../../src/cli/permission-consolidation';
 import type { PermissionRule } from '../../src/cli/opencode-config';
 
 function escapeRegExp(value: string): string {
@@ -41,8 +41,11 @@ const implementer = permissions['kiki-implementer'];
 const planner = permissions['kiki-planner'];
 // Explicit cross-role denies are a measured historical inherited shape; the
 // lean bracket expresses the boundary as `deny edit *` plus territory allows.
-const historicalImplementer = HISTORICAL_GENERATED_SEQUENCES['kiki-implementer'][2];
-const historicalPlanner = HISTORICAL_GENERATED_SEQUENCES['kiki-planner'][2];
+const fixtureHistory = (JSON.parse(readFileSync(
+  new URL('../fixtures/kiki-permission-history.json', import.meta.url), 'utf8',
+)) as { agents: Record<string, PermissionRule[][]> }).agents;
+const historicalImplementer = fixtureHistory['kiki-implementer'][2];
+const historicalPlanner = fixtureHistory['kiki-planner'][2];
 
 function ok(local: PermissionRule[], inherited = implementer): PermissionRule[] {
   const result = projectPermissionRules(local, inherited);

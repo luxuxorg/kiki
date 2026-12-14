@@ -51,9 +51,7 @@ vi.mock('fs', async (importOriginal) => {
 
 const { installGlobalFiles, parseAgent, readOpenCodeSettings } = await import('../../src/cli/opencode-config');
 const { DEFAULT_CONFIG, generateAgentPermissions } = await import('../../src/cli/config');
-const { HISTORICAL_GENERATED_SEQUENCES, splitSecretTail } = await import(
-  '../../src/cli/permission-consolidation'
-);
+const { splitSecretTail } = await import('../../src/cli/permission-consolidation');
 import type { PermissionRule } from '../../src/cli/opencode-config';
 
 const AGENTS = [
@@ -75,6 +73,26 @@ function stateFile(global: string): string {
 
 function keyOf(rule: PermissionRule): string {
   return `${rule.action}\u0000${rule.resource}\u0000${rule.effect}`;
+}
+
+function fixtureHistory(): Record<string, PermissionRule[][]> {
+  return (JSON.parse(readFileSync(
+    new URL('../fixtures/kiki-permission-history.json', import.meta.url), 'utf8',
+  )) as { agents: Record<string, PermissionRule[][]> }).agents;
+}
+
+function fixtureBaseline77(): Record<string, PermissionRule[]> {
+  return JSON.parse(readFileSync(
+    new URL('../fixtures/kiki-permission-baseline-77c627f.json', import.meta.url), 'utf8',
+  )) as Record<string, PermissionRule[]>;
+}
+
+function historicalSequences(): Record<string, PermissionRule[][]> {
+  const history = fixtureHistory();
+  const baseline77 = fixtureBaseline77();
+  return Object.fromEntries(
+    Object.entries(history).map(([agent, sequences]) => [agent, [...sequences, baseline77[agent]]]),
+  );
 }
 
 function readConfig(file: string): any {
@@ -118,7 +136,7 @@ function backupCount(global: string): number {
 
 /** Historical defaults interleaved with unknown allow/ask/deny customs. */
 function mixedRules(agent: string): PermissionRule[] {
-  const sequence = HISTORICAL_GENERATED_SEQUENCES[agent][0];
+  const sequence = fixtureHistory()[agent][0];
   const middle = Math.floor(sequence.length / 2);
   return [
     customAllow,
@@ -163,7 +181,7 @@ describe('permission baseline reconciliation', () => {
     // Retired historical defaults disappear even when no complete historical
     // sequence remains.
     const canonicalKeys = new Set(generateAgentPermissions(DEFAULT_CONFIG)[agent].map(keyOf));
-    for (const historical of HISTORICAL_GENERATED_SEQUENCES[agent][0]) {
+    for (const historical of fixtureHistory()[agent][0]) {
       if (canonicalKeys.has(keyOf(historical))) continue;
       expect(rules.some(rule => keyOf(rule) === keyOf(historical))).toBe(false);
     }
@@ -178,8 +196,9 @@ describe('permission baseline reconciliation', () => {
 
   it('current_retired_defaults_disappear_in_custom_mixed_arrays', () => {
     installGlobalFiles(global);
+    const sequencesByAgent = historicalSequences();
     for (const agent of AGENTS) {
-      const sequences = HISTORICAL_GENERATED_SEQUENCES[agent];
+      const sequences = sequencesByAgent[agent];
       const current = sequences.at(-1)!;
       const middle = Math.floor(current.length / 2);
       // Current 569-rule defaults interleaved, reordered and truncated with
@@ -208,7 +227,7 @@ describe('permission baseline reconciliation', () => {
       const canonicalKeys = new Set(canonical.map(keyOf));
       const rules = rulesOf(global, agent);
       expect(rules, agent).toEqual(expectedTarget(agent));
-      for (const sequence of HISTORICAL_GENERATED_SEQUENCES[agent]) {
+      for (const sequence of sequencesByAgent[agent]) {
         for (const historical of sequence) {
           if (canonicalKeys.has(keyOf(historical))) continue;
           expect(rules.some(rule => keyOf(rule) === keyOf(historical)), `${agent}: ${keyOf(historical)}`)
@@ -226,25 +245,26 @@ describe('permission baseline reconciliation', () => {
 
   it('multiple_sources_converge_without_state_gate', () => {
     const agent = 'kiki-implementer';
+    const sequences = historicalSequences()[agent];
     installGlobalFiles(global);
 
     // A non-target config file carries the same Kiki field plus a custom.
     const secondary = {
       agents: {
-        [agent]: { permissions: [customAllow, ...HISTORICAL_GENERATED_SEQUENCES[agent][0]] },
+        [agent]: { permissions: [customAllow, ...sequences[0]] },
         'other-agent': { model: { providerID: 'keep', model: 'model' } },
       },
     };
     writeFileSync(configFile(global, 'opencode.json'), JSON.stringify(secondary));
 
     // The target file carries historical defaults and a second custom.
-    setRole(global, agent, [...HISTORICAL_GENERATED_SEQUENCES[agent][1], customAsk, customAllow]);
+    setRole(global, agent, [...sequences[1], customAsk, customAllow]);
 
     // The native markdown still carries a third custom and the same duplicates.
     const markdown = join(global, 'agents', `${agent}.md`);
     writeFileSync(markdown, addPermissions(
       readFileSync(markdown, 'utf8'),
-      [...HISTORICAL_GENERATED_SEQUENCES[agent][0], customDeny, customAllow],
+      [...sequences[0], customDeny, customAllow],
     ));
 
     installGlobalFiles(global, true);

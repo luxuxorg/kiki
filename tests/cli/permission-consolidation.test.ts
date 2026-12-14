@@ -4,7 +4,7 @@ import {
   classifyPermissionSources,
   splitSecretTail,
   stableCustoms,
-  HISTORICAL_GENERATED_SEQUENCES,
+  HISTORICAL_GENERATED_RULES,
   type PermissionSource,
 } from '../../src/cli/permission-consolidation';
 import { DEFAULT_CONFIG, SECRET_GLOBS, generateAgentPermissions } from '../../src/cli/config';
@@ -21,6 +21,30 @@ function source(file: string, rules: PermissionRule[]): PermissionSource {
 
 function keyOf(rule: PermissionRule): string {
   return `${rule.action}\u0000${rule.resource}\u0000${rule.effect}`;
+}
+
+function tripleOf(rule: PermissionRule): string {
+  return JSON.stringify([rule.action, rule.resource, rule.effect]);
+}
+
+function fixtureHistory(): Record<string, PermissionRule[][]> {
+  return (JSON.parse(readFileSync(
+    new URL('../fixtures/kiki-permission-history.json', import.meta.url), 'utf8',
+  )) as { agents: Record<string, PermissionRule[][]> }).agents;
+}
+
+function fixtureBaseline77(): Record<string, PermissionRule[]> {
+  return JSON.parse(readFileSync(
+    new URL('../fixtures/kiki-permission-baseline-77c627f.json', import.meta.url), 'utf8',
+  )) as Record<string, PermissionRule[]>;
+}
+
+function historicalSequences(): Record<string, PermissionRule[][]> {
+  const history = fixtureHistory();
+  const baseline77 = fixtureBaseline77();
+  return Object.fromEntries(
+    Object.entries(history).map(([agent, sequences]) => [agent, [...sequences, baseline77[agent]]]),
+  );
 }
 
 describe('permission source classification', () => {
@@ -55,7 +79,7 @@ describe('permission source classification', () => {
 
   it('mixed_historical_defaults_and_customs', () => {
     let historicalOnlyChecked = 0;
-    for (const [agent, sequences] of Object.entries(HISTORICAL_GENERATED_SEQUENCES)) {
+    for (const [agent, sequences] of Object.entries(historicalSequences())) {
       const canonicalKeys = new Set(canonical[agent].map(keyOf));
       sequences.forEach((sequence, index) => {
         const customBefore: PermissionRule = {
@@ -96,7 +120,7 @@ describe('permission source classification', () => {
   });
 
   it('known_defaults_ignore_position_completeness_and_author', () => {
-    for (const [agent, sequences] of Object.entries(HISTORICAL_GENERATED_SEQUENCES)) {
+    for (const [agent, sequences] of Object.entries(historicalSequences())) {
       const current = canonical[agent];
       const cases: PermissionRule[][] = [
         [current[0]],
@@ -173,9 +197,7 @@ describe('permission source classification', () => {
       total += current.length;
       expect(current.length, agent).toBe(fixture.provenance.currentGeneration.perRole[agent]);
       const known = new Set<string>();
-      for (const historical of HISTORICAL_GENERATED_SEQUENCES[agent] ?? []) {
-        for (const rule of historical) known.add(keyOf(rule));
-      }
+      for (const rule of HISTORICAL_GENERATED_RULES[agent] ?? []) known.add(keyOf(rule));
       for (const rule of current) {
         expect(known.has(keyOf(rule)), `${agent}: ${JSON.stringify(rule)}`).toBe(true);
       }
@@ -184,19 +206,72 @@ describe('permission source classification', () => {
     expect(fixture.provenance.currentGeneration.totalRules).toBe(569);
   });
 
-  it('pins the production historical catalog to the tracked fixture', () => {
-    const fixture = JSON.parse(
-      readFileSync(new URL('../fixtures/kiki-permission-history.json', import.meta.url), 'utf8'),
-    ) as { agents: Record<string, PermissionRule[][]> };
-    const last = JSON.parse(readFileSync(new URL('../fixtures/kiki-permission-baseline-77c627f.json', import.meta.url), 'utf8')) as Record<string, PermissionRule[]>;
-    for (const [agent, sequences] of Object.entries(fixture.agents)) {
-      expect(HISTORICAL_GENERATED_SEQUENCES[agent]).toEqual([...sequences, last[agent]]);
+  it('pins historical rule membership in both directions per role', () => {
+    const history = fixtureHistory();
+    const baseline77 = fixtureBaseline77();
+    const expectedByRole = new Map(
+      Object.entries(history).map(([agent, sequences]) => [
+        agent,
+        new Set([...sequences.flat(), ...baseline77[agent]].map(tripleOf)),
+      ]),
+    );
+
+    expect(Object.keys(HISTORICAL_GENERATED_RULES).sort()).toEqual(Object.keys(history).sort());
+
+    let summedMemberships = 0;
+    const globalTuples = new Set<string>();
+    for (const [agent, expected] of expectedByRole) {
+      const actual = new Set((HISTORICAL_GENERATED_RULES[agent] ?? []).map(tripleOf));
+      expect([...expected].filter(tuple => !actual.has(tuple)), agent).toEqual([]);
+      expect([...actual].filter(tuple => !expected.has(tuple)), agent).toEqual([]);
+      summedMemberships += expected.size;
+      for (const tuple of expected) globalTuples.add(tuple);
     }
+    expect(summedMemberships).toBe(611);
+    expect(globalTuples.size).toBe(125);
+  });
+
+  it("keeps a different role's historical rule custom", () => {
+    const history = fixtureHistory();
+    const baseline77 = fixtureBaseline77();
+    const fresh = generateAgentPermissions(DEFAULT_CONFIG);
+    const historicalUnion = (agent: string): Set<string> => new Set(
+      [...history[agent].flat(), ...baseline77[agent]].map(tripleOf),
+    );
+
+    let chosen: { agent: string; rule: PermissionRule } | undefined;
+    for (const agent of Object.keys(fresh)) {
+      const own = historicalUnion(agent);
+      const ownFresh = new Set(fresh[agent].map(tripleOf));
+      for (const other of Object.keys(fresh)) {
+        if (other === agent) continue;
+        const rule = [...history[other].flat(), ...baseline77[other]]
+          .find(candidate => !own.has(tripleOf(candidate)) && !ownFresh.has(tripleOf(candidate)));
+        if (rule) {
+          chosen = { agent, rule };
+          break;
+        }
+      }
+      if (chosen) break;
+    }
+    expect(chosen).toBeDefined();
+    if (!chosen) return;
+    const { agent, rule } = chosen;
+    const foreign = source('other-role.jsonc', [rule]);
+
+    const customResult = classifyPermissionSources(agent, fresh[agent], [foreign]);
+    expect(customResult.entries[0].kind).toBe('custom');
+    expect(customResult.customs).toEqual([rule]);
+
+    const knownResult = classifyPermissionSources(agent, [...fresh[agent], rule], [foreign]);
+    expect(knownResult.entries[0].kind).toBe('generated');
+    expect(knownResult.customs).toEqual([]);
   });
 
   it('recognises each exact historical and current global markdown shape as generated', () => {
-    expect(Object.keys(HISTORICAL_GENERATED_SEQUENCES).sort()).toEqual(Object.keys(canonical).sort());
-    for (const [agent, sequences] of Object.entries(HISTORICAL_GENERATED_SEQUENCES)) {
+    const sequencesByAgent = historicalSequences();
+    expect(Object.keys(sequencesByAgent).sort()).toEqual(Object.keys(canonical).sort());
+    for (const [agent, sequences] of Object.entries(sequencesByAgent)) {
       expect(sequences, agent).toHaveLength(4);
       for (const sequence of sequences) {
         const result = classifyPermissionSources(agent, canonical[agent], [
