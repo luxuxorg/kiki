@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Penpot local MCP rule in bundled `kiki-gui-skill`:** the managed skill adds a
+  conditional "Penpot local MCP" paragraph. When a project uses Penpot as a design
+  source, the implementer owns installing and starting the local Penpot MCP; before
+  installing it, ask the user whether to install the local MCP or use the official
+  Penpot MCP; if the local MCP is already installed, always start it before Penpot
+  work; and use a start attempt (`penpot-local-mcp`) as the simplest availability
+  test. `kiki update` refreshes the managed section of existing installations. The
+  implementer prompt is unchanged and does not load the skill. Focused affected
+  tests (5 files, 92 tests), build and lint passed; the full suite was not green
+  because six tests require the missing `OPENCODE_TEST_BINARY` and one
+  `lint-config` timeout passed in isolation. No live-load check is claimed.
+
 ## [4.1.0] — 2026-12-14
 
 ### Added

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { parse } from 'jsonc-parser';
 import { install } from '../../src/cli/commands/install';
 import { update } from '../../src/cli/commands/update';
+import { GUI_SKILL_DOCUMENT } from '../../src/cli/gui-skill';
 import { parseAgent, readOpenCodeSettings, type PermissionRule } from '../../src/cli/opencode-config';
 import {
   generateAgentPermissions, generateGlobalPermissions, generateSecretPolicies,
@@ -74,6 +75,25 @@ describe('global installation CLI', () => {
     expect(existsSync(join(global, 'package.json'))).toBe(false);
     expect(existsSync(join(global, 'node_modules'))).toBe(false);
     expect(existsSync(join(global, 'kiki/agentic-workflow.md'))).toBe(true);
+  });
+
+  it('delivers the canonical GUI skill with Penpot local MCP guidance', async () => {
+    await install([]);
+
+    const file = join(global, 'skills', 'kiki-gui-skill', 'SKILL.md');
+    const text = readFileSync(file, 'utf8');
+    expect(text).toBe(GUI_SKILL_DOCUMENT);
+    expect(text).toContain(
+      'When a project uses Penpot as a design source, the implementer owns installing and starting the local Penpot MCP.',
+    );
+    expect(text).toContain(
+      'Before installing it, ask the user whether to install the local MCP or use the official Penpot MCP',
+    );
+    expect(text).toContain('do not install it before the user chooses the local MCP');
+    expect(text).toContain('If the local MCP is already installed, always start it before Penpot work.');
+    expect(text).toContain('Use a start attempt (`penpot-local-mcp`) as the simplest availability test');
+    expect(text).toContain('do not claim it is absent or unusable solely from a tool failure');
+    expect(text).toContain('Do not require a vendor, platform, server, or tool.');
   });
 
   it('installs_loop_control_prompts_for_all_eight_roles', async () => {

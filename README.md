@@ -165,6 +165,13 @@ and shared elements. An explicit decision in the briefing governs the design
 decision it addresses, no vendor or platform is required, and no role gains
 authority to change or delete the shared design system.
 
+The skill adds one conditional rule for projects that use Penpot as a design
+source: the implementer owns installing and starting the local Penpot MCP, asks
+the user before installing whether to use the local MCP or the official Penpot
+MCP, always starts an already-installed local MCP, and uses a start attempt
+(`penpot-local-mcp`) as the simplest availability test, where `penpot-local-mcp`
+is a user-local prerequisite that Kiki does not ship.
+
 Kiki owns only the single `## Kiki managed design-system rules (v1)` section.
 Custom additions are supported before that section or under a later `##` heading.
 Do not place them inside the section or under a later `#` or Setext heading: that

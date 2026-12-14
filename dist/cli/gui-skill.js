@@ -23,6 +23,9 @@ For feature UI work, always discover and use whatever design sources and design 
 
 An explicit decision in the user briefing governs that design decision. The briefing means the user request and approved spec, or the conversation/handoff in the proportional flow—not a machine-written plan. If the briefing is silent, design-token specifications and approved existing screens are the references. Do not impose an absolute ranking between tokens and approved screens. Do not silently resolve a material contradiction; if it remains unresolved, record the precise conflict in the existing handoff and use the existing BLOCKED path only when work cannot proceed.
 
+### Penpot local MCP
+When a project uses Penpot as a design source, the implementer owns installing and starting the local Penpot MCP. Before installing it, ask the user whether to install the local MCP or use the official Penpot MCP, and do not install it before the user chooses the local MCP. If the local MCP is already installed, always start it before Penpot work. Use a start attempt (\`penpot-local-mcp\`) as the simplest availability test; do not claim it is absent or unusable solely from a tool failure.
+
 ### Inspection, reuse, and proportionate states
 First inspect existing tokens, components, layouts, and approved screens. Actually reuse suitable tokens, components, and layouts; do not copy their values as magic values or create parallel lookalikes. Let approved screens guide design choices. Consider responsive behavior and loading, error, empty, focus, keyboard, and accessibility states proportionately to the change.
 
