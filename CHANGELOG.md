@@ -36,6 +36,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- **Task handover, spec review and in-place spec reduction in generated
+  prompts:** the orchestrator now hands over the user's task statement and later
+  instructions in the user's own words, labels any added context as orchestrator
+  context, and adds no requirements, mechanisms or tests in its own name. Before
+  each request for spec approval it dispatches a `kiki-reviewer` spec review of
+  the current draft unless the user explicitly declines, with the report saved
+  to `.agentic/reviews/*` in the main checkout under the existing verdict and
+  Reason routing. Approval is requested on the draft itself with every element
+  beyond the user's request named, never on a summary that omits checks or
+  mechanisms. A narrowing user instruction replaces the affected earlier
+  requirements and authorizes cutting the spec; the brainstormer edits the
+  current draft in place, removing cut requirements, mechanisms and acceptance
+  criteria with no retained history or change notes while preserving untouched
+  requirements, security boundaries and version history. The reviewer's
+  necessity check now also covers spec reviews, using the handed-over task
+  wording as the baseline for a not-yet-approved draft and checking each added
+  element against the null/reuse alternative and the smallest sufficient
+  change; approval settles goals, not the necessity of technical means, which
+  remain checked at plan review. No phase, registry field or counter, schema,
+  permission rule, CLI command or dependency changed; the focused tests are
+  static wording checks, not a runtime-obedience claim.
+
 - **Role/Location preflight in generated prompts:** the orchestrator now
   determines each artifact's owner and native Location before dispatch, creates
   task worktrees natively, moves its own session there and waits for the

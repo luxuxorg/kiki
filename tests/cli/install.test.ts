@@ -158,6 +158,15 @@ describe('global installation CLI', () => {
     expect(orchestrator, 'orchestrator: small task flow').toContain(
       'no persistent spec or plan file',
     );
+    expect(orchestrator, 'orchestrator: spec review before approval').toContain(
+      'Before each request for spec approval, dispatch `kiki-reviewer` for the spec review of the current draft, unless the user explicitly declines that review.',
+    );
+    expect(orchestrator, 'orchestrator: handover rule').toContain(
+      '**Hand over the task, not a scope.**',
+    );
+    expect(reviewer, 'reviewer: necessity covers spec review').toContain(
+      'In every spec review, plan review and final review',
+    );
 
     expect(reviewer, 'reviewer: parallelization only when parallelized').toContain(
       'only when tasks are parallelized',

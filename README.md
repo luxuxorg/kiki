@@ -601,7 +601,28 @@ task.
 **Ownership.** The user approves the spec; plans are machine-owned only while
 the spec's requirements, scope, security intent and acceptance criteria stay
 unchanged. Changing what is delivered or what is allowed is a spec change and
-needs explicit user approval.
+needs explicit user approval. A user instruction that narrows the task replaces
+the affected earlier requirements and authorizes cutting the spec; the
+brainstormer edits the current draft in place, removing the cut requirements,
+mechanisms and acceptance criteria and rewriting the affected sections to
+describe only the remaining scope, keeping no removed scope as historical text
+or change note while preserving untouched requirements and security boundaries
+(earlier versions remain in version control and review history). Approval is
+requested on the draft itself with every element beyond the user's request
+named; a summary that omits checks or mechanisms is never the approval basis.
+
+**Spec review.** Before each request for spec approval the orchestrator
+dispatches `kiki-reviewer` for a spec review of the current draft, unless the
+user explicitly declines that review. The reviewer saves the review under
+`.agentic/reviews/*` in the main checkout, the orchestrator applies the
+existing verdict and Reason routing, and the spec review includes the standing
+necessity check.
+
+**Handover.** Every dispatch to the brainstormer, planner, builder or reviewer
+carries the user's task statement and later instructions in the user's own
+words, marked as such. The orchestrator replaces them with no requirements
+list of its own, adds no requirements, mechanisms or tests in its own name, and
+labels added context as orchestrator context, never as a user requirement.
 
 **Escalation.** Escalation reads both review reports, the diff and the builder's
 recorded evidence (registry, health and routing logs on request), may reproduce
@@ -656,9 +677,10 @@ violations. Creep in the implementation is `FAIL`/`implementation`; creep in a
 plan is `FAIL`/`plan` with the offending passage quoted; a genuine need to
 expand scope is a spec change and needs user approval.
 
-**Necessity check.** In every plan review and final review the reviewer applies
-the substantive necessity criteria to existing spec, plan and code substance —
-not to a required heading or record — when the change adds a dependency,
+**Necessity check.** In every spec review, plan review and final review the
+reviewer applies the substantive necessity criteria to existing spec (the draft
+in a spec review; the approved spec otherwise), plan and code substance — not
+to a required heading or record — when the change adds a dependency,
 persistence, a new abstraction or scope growth; the normal review always checks
 the smallest sufficient change, and a change that adds none of these justifies
 itself in one sentence of existing prose. Proportionally to the change, it asks
@@ -669,7 +691,15 @@ be reused as-is or read at query time, what real tradeoff justifies duplicate
 persistence, a dependency or a new abstraction, what user-visible capability
 disappears without the addition, and what coupling or maintenance cost it
 creates. No mandatory section, per-field catalog,
-waiver format or extra review pass is added. Scrutiny is cumulative: plan
+waiver format or extra review pass is added. In a spec review of a
+not-yet-approved draft, the baseline is the user's task wording handed over with
+the dispatch,
+not the draft itself: each draft element that traces neither to that wording
+nor to a project guardrail or a security requirement the user stated is an
+addition, checked on its own against the null/reuse alternative and the
+smallest sufficient change. Spec approval settles the goals the user decided,
+not the necessity of the technical means, which remain checked at plan review.
+Scrutiny is cumulative: plan
 review reassesses the spec's technical assumptions with the plan's new evidence,
 and code review rechecks plan and spec adequacy in light of the implementation
 evidence, reusing evidence rather than repeating the analysis. A `FAIL`'s
@@ -933,7 +963,7 @@ release is explicitly authorized.
 | `kiki-planner` | Writes implementation plans |
 | `kiki-implementer` | Implements code and tests |
 | `kiki-gui-designer` | Implements UI/UX work |
-| `kiki-reviewer` | Reviews plans, code and security |
+| `kiki-reviewer` | Reviews draft specs, plans, code and security |
 | `kiki-escalation` | Diagnoses failures |
 | `kiki-historian` | Updates project documentation |
 
