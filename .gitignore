@@ -8,4 +8,5 @@ tmp/
 .agentic/routing_log.jsonl
 .agentic/kiki/routing_log.jsonl
 .agentic/kiki/health_log.jsonl
+.agentic/kiki/health_log.1.jsonl
 .agentic/kiki/run_ledger.jsonl

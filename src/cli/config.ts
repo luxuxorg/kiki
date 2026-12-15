@@ -25,6 +25,7 @@ export interface KikiHealthConfig {
   loopRepeatCount: number;
   watchAllSubagents: boolean;
   logPath: string;
+  logMaxBytes: number;
 }
 
 export interface KikiConfig {
@@ -63,6 +64,7 @@ export const DEFAULT_HEALTH: KikiHealthConfig = {
   loopRepeatCount: 3,
   watchAllSubagents: false,
   logPath: '.agentic/kiki/health_log.jsonl',
+  logMaxBytes: 5242880,
 };
 
 /**

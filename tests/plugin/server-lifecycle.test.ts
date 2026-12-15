@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import plugin, { loadHealthConfig, type ServerContext } from '../../src/server/index';
+import plugin, {
+  loadHealthConfig,
+  sanitizeHealth,
+  type ServerContext,
+} from '../../src/server/index';
 import { DEFAULT_HEALTH } from '../../src/cli/config';
 import type { OpenCodeEvent } from '../../src/server/watchdog-events';
 
@@ -317,18 +321,45 @@ describe('server lifecycle', () => {
       loopRepeatCount: 1,
       watchAllSubagents: 'no',
       logPath: '',
+      logMaxBytes: 0,
     });
 
     expect(loadHealthConfig(root)).toEqual(DEFAULT_HEALTH);
   });
 
+  it('sanitizes health.logMaxBytes as a positive integer and falls back to the default', () => {
+    expect(DEFAULT_HEALTH.logMaxBytes).toBe(5242880);
+    expect(sanitizeHealth(undefined).logMaxBytes).toBe(5242880);
+    expect(sanitizeHealth({}).logMaxBytes).toBe(5242880);
+    expect(sanitizeHealth({ logMaxBytes: 5242880 }).logMaxBytes).toBe(5242880);
+    expect(sanitizeHealth({ logMaxBytes: 1048576 }).logMaxBytes).toBe(1048576);
+    expect(sanitizeHealth({ logMaxBytes: 1 }).logMaxBytes).toBe(1);
+    for (const invalid of [
+      0,
+      -1,
+      10.5,
+      '5242880',
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      null,
+    ]) {
+      expect(sanitizeHealth({ logMaxBytes: invalid }).logMaxBytes).toBe(5242880);
+    }
+  });
+
   it('merges valid project health overrides over the defaults', () => {
-    writeHealthConfig(root, { stuckThresholdMs: 12345, watchAllSubagents: true });
+    writeHealthConfig(root, {
+      stuckThresholdMs: 12345,
+      watchAllSubagents: true,
+      logMaxBytes: 4096,
+    });
 
     expect(loadHealthConfig(root)).toEqual({
       ...DEFAULT_HEALTH,
       stuckThresholdMs: 12345,
       watchAllSubagents: true,
+      logMaxBytes: 4096,
     });
   });
 });

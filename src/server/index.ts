@@ -1,5 +1,12 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import {
+  appendFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+} from 'node:fs';
+import { dirname, extname, join } from 'node:path';
 import type { Plugin } from '@opencode/plugin';
 import {
   DEFAULT_HEALTH,
@@ -48,6 +55,7 @@ export function sanitizeHealth(raw: unknown): KikiHealthConfig {
   if (isPositiveInt(source.loopRepeatCount) && source.loopRepeatCount >= 2) {
     out.loopRepeatCount = source.loopRepeatCount;
   }
+  if (isPositiveInt(source.logMaxBytes)) out.logMaxBytes = source.logMaxBytes;
   return out;
 }
 
@@ -63,7 +71,14 @@ export function loadHealthConfig(directory: string): KikiHealthConfig {
   }
 }
 
-function createHealthWriter(
+function rotatedHealthPath(logPath: string): string {
+  const extension = extname(logPath);
+  return extension.length === 0
+    ? `${logPath}.1`
+    : `${logPath.slice(0, -extension.length)}.1${extension}`;
+}
+
+export function createHealthWriter(
   directory: string,
   config: KikiHealthConfig,
 ): (level: string, entry: Record<string, unknown>) => void {
@@ -72,10 +87,24 @@ function createHealthWriter(
       const logPath = join(directory, config.logPath);
       const logDirectory = dirname(logPath);
       if (!existsSync(logDirectory)) mkdirSync(logDirectory, { recursive: true });
-      appendFileSync(
-        logPath,
-        `${JSON.stringify({ level, timestamp: new Date().toISOString(), ...entry })}\n`,
-      );
+      const line = `${JSON.stringify({ level, timestamp: new Date().toISOString(), ...entry })}\n`;
+      let shouldRotate = false;
+      try {
+        const stats = lstatSync(logPath);
+        shouldRotate =
+          stats.isFile() &&
+          stats.size + Buffer.byteLength(line, 'utf8') > config.logMaxBytes;
+      } catch {
+        // Missing or uninspectable paths skip rotation and still attempt append.
+      }
+      if (shouldRotate) {
+        try {
+          renameSync(logPath, rotatedHealthPath(logPath));
+        } catch {
+          // A failed rotation must still attempt the append.
+        }
+      }
+      appendFileSync(logPath, line);
     } catch {
       // A failing health log must never break watchdog evaluation or cleanup.
     }

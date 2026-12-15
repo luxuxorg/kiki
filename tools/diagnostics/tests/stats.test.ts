@@ -413,6 +413,87 @@ describe('stats watchdog incident join', () => {
     }
   });
 
+  it('reports an active-only health log with ok status and the file it read', async () => {
+    const root = makeRoot();
+    const activeRel = '.agentic/kiki/health_log.jsonl';
+    writeLedger(root, toLines([sessionRecord()]));
+    writeAt(root, activeRel, JSON.stringify({
+      level: 'warn', timestamp: T.t2, event: 'watchdog-abort',
+      sessionId: 'active-session', reason: 'stuck', elapsedMs: 100,
+    }));
+
+    const consoleCapture = captureConsole();
+    try {
+      expect(await stats(root)).toBe(0);
+      const output = consoleCapture.output();
+      expect(outputRow(output, 'healthLogStatus=')).toBe('healthLogStatus=ok');
+      expect(outputRow(output, 'healthLogFiles=')).toBe(
+        `healthLogFiles=${join(root, activeRel)}`,
+      );
+      expect(output).toContain('abortIncidents=1');
+      expect(output).toContain('- unmatchedIncidentSession=active-session abortIncidents=1');
+      expect(output).not.toContain('.agentic/kiki/health_log.1.jsonl');
+    } finally {
+      consoleCapture.output();
+    }
+  });
+
+  it('reads a rotated-only health log and labels the summary rotated-copy-only', async () => {
+    const root = makeRoot();
+    const archiveRel = '.agentic/kiki/health_log.1.jsonl';
+    writeLedger(root, toLines([sessionRecord()]));
+    writeAt(root, archiveRel, JSON.stringify({
+      level: 'warn', timestamp: T.t2, event: 'watchdog-abort',
+      sessionId: 'archive-session', reason: 'stuck', elapsedMs: 100,
+    }));
+
+    const consoleCapture = captureConsole();
+    try {
+      expect(await stats(root)).toBe(0);
+      const output = consoleCapture.output();
+      expect(outputRow(output, 'healthLogStatus=')).toBe('healthLogStatus=rotated-copy-only');
+      expect(outputRow(output, 'healthLogFiles=')).toBe(
+        `healthLogFiles=${join(root, archiveRel)}`,
+      );
+      expect(output).toContain('abortIncidents=1');
+      expect(output).toContain('- unmatchedIncidentSession=archive-session abortIncidents=1');
+      expect(output).toContain(`healthLog=${join(root, '.agentic/kiki/health_log.jsonl')}`);
+    } finally {
+      consoleCapture.output();
+    }
+  });
+
+  it('reports an unreadable rotated segment as unknown even when the active file is readable', async () => {
+    const root = makeRoot();
+    const activeRel = '.agentic/kiki/health_log.jsonl';
+    const archiveRel = '.agentic/kiki/health_log.1.jsonl';
+    writeLedger(root, toLines([sessionRecord()]));
+    writeAt(root, activeRel, JSON.stringify({
+      level: 'warn', timestamp: T.t2, event: 'watchdog-abort',
+      sessionId: 'active-session', reason: 'stuck', elapsedMs: 100, message: SENTINEL,
+    }));
+    mkdirSync(join(root, archiveRel), { recursive: true });
+
+    const consoleCapture = captureConsole();
+    try {
+      expect(await stats(root)).toBe(0);
+      const output = consoleCapture.output();
+      expect(outputRow(output, 'healthLogStatus=')).toBe('healthLogStatus=unreadable');
+      const filesRow = outputRow(output, 'healthLogFiles=');
+      expect(filesRow).toBe(`healthLogFiles=${join(root, activeRel)}`);
+      expect(filesRow).not.toContain('health_log.1.jsonl');
+      expect(output).toContain('abortIncidents=unknown');
+      expect(output).toContain('quietWarnings=unknown');
+      expect(output).toContain('health log unreadable');
+      expect(output).not.toContain('abortIncidents=1');
+      expect(output).not.toContain(SENTINEL);
+      expect(output).not.toContain('EISDIR');
+      expect(output).not.toContain('    at ');
+    } finally {
+      consoleCapture.output();
+    }
+  });
+
   it('reports an unavailable health log as unknown, never as zero incidents', async () => {
     const root = makeRoot();
     writeLedger(root, toLines([sessionRecord()]));
@@ -422,6 +503,8 @@ describe('stats watchdog incident join', () => {
       expect(await stats(root)).toBe(0);
       const output = consoleCapture.output();
       expect(output).toContain('healthLog=');
+      expect(outputRow(output, 'healthLogStatus=')).toBe('healthLogStatus=missing');
+      expect(outputRow(output, 'healthLogFiles=')).toBe('healthLogFiles=none');
       expect(output).toContain('abortIncidents=unknown');
       expect(output).toContain('quietWarnings=unknown');
       expect(output).toContain('incident counts unknown, not zero');

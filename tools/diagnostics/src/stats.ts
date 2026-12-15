@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import {
   LEDGER_RELATIVE_PATH,
   readLedger,
@@ -44,6 +44,8 @@ interface HealthSession {
 
 interface HealthSummary {
   status: 'ok' | 'missing' | 'unreadable';
+  rotatedOnly: boolean;
+  files: string[];
   skipped: number;
   aborts: number;
   quiet: number;
@@ -242,34 +244,47 @@ function readRegistry(projectPath: string, registryPath: string): RegistrySummar
   return { status: 'ok', tasks };
 }
 
-function readHealth(projectPath: string, healthPath: string): HealthSummary {
-  let content: string;
+type HealthFileRead =
+  | { status: 'missing' }
+  | { status: 'unreadable' }
+  | { status: 'ok'; content: string };
+
+interface HealthCounters {
+  aborts: Map<string, { sessionId: string; reason: string }>;
+  quiet: Map<string, string>;
+  abortOk: Set<string>;
+  abortFailed: Set<string>;
+  skipped: number;
+}
+
+function rotatedHealthPath(healthPath: string): string {
+  const extension = extname(healthPath);
+  return extension.length === 0
+    ? `${healthPath}.1`
+    : `${healthPath.slice(0, -extension.length)}.1${extension}`;
+}
+
+function readHealthFile(projectPath: string, healthPath: string): HealthFileRead {
   try {
-    content = readFileSync(join(projectPath, healthPath), 'utf8');
+    return { status: 'ok', content: readFileSync(join(projectPath, healthPath), 'utf8') };
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return emptyHealth('missing');
-    }
-    return emptyHealth('unreadable');
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { status: 'missing' };
+    return { status: 'unreadable' };
   }
+}
 
-  const aborts = new Map<string, { sessionId: string; reason: string }>();
-  const quiet = new Map<string, string>();
-  const abortOk = new Set<string>();
-  const abortFailed = new Set<string>();
-  let skipped = 0;
-
+function countHealthLines(content: string, counters: HealthCounters): void {
   for (const line of content.split(/\r?\n/)) {
     if (line.trim().length === 0) continue;
     let parsed: unknown;
     try {
       parsed = JSON.parse(line);
     } catch {
-      skipped += 1;
+      counters.skipped += 1;
       continue;
     }
     if (!isRecord(parsed) || typeof parsed.event !== 'string') {
-      skipped += 1;
+      counters.skipped += 1;
       continue;
     }
     if (
@@ -281,7 +296,7 @@ function readHealth(projectPath: string, healthPath: string): HealthSummary {
       continue;
     }
     if (typeof parsed.sessionId !== 'string' || parsed.sessionId.length === 0) {
-      skipped += 1;
+      counters.skipped += 1;
       continue;
     }
 
@@ -293,16 +308,45 @@ function readHealth(projectPath: string, healthPath: string): HealthSummary {
       const reason = typeof parsed.reason === 'string' && SAFE_REASON.test(parsed.reason)
         ? parsed.reason
         : 'unknown';
-      aborts.set(`${sessionId}\u0000${timestamp}\u0000${reason}`, { sessionId, reason });
+      counters.aborts.set(
+        `${sessionId}\u0000${timestamp}\u0000${reason}`,
+        { sessionId, reason },
+      );
     } else if (parsed.event === 'watchdog-abort-ok') {
-      abortOk.add(`${sessionId}\u0000${timestamp}`);
+      counters.abortOk.add(`${sessionId}\u0000${timestamp}`);
     } else if (parsed.event === 'watchdog-abort-failed') {
-      abortFailed.add(`${sessionId}\u0000${timestamp}`);
+      counters.abortFailed.add(`${sessionId}\u0000${timestamp}`);
     } else {
       const silentMs = typeof parsed.silentMs === 'number' ? parsed.silentMs : 'unknown';
-      quiet.set(`${sessionId}\u0000${timestamp}\u0000${String(silentMs)}`, sessionId);
+      counters.quiet.set(`${sessionId}\u0000${timestamp}\u0000${String(silentMs)}`, sessionId);
     }
   }
+}
+
+function readHealth(projectPath: string, healthPath: string): HealthSummary {
+  const archivePath = rotatedHealthPath(healthPath);
+  const archive = readHealthFile(projectPath, archivePath);
+  const active = readHealthFile(projectPath, healthPath);
+  const files: string[] = [];
+  if (archive.status === 'ok') files.push(archivePath);
+  if (active.status === 'ok') files.push(healthPath);
+
+  if (archive.status === 'unreadable' || active.status === 'unreadable') {
+    return emptyHealth('unreadable', files);
+  }
+  if (archive.status === 'missing' && active.status === 'missing') {
+    return emptyHealth('missing', files);
+  }
+
+  const counters: HealthCounters = {
+    aborts: new Map(),
+    quiet: new Map(),
+    abortOk: new Set(),
+    abortFailed: new Set(),
+    skipped: 0,
+  };
+  if (archive.status === 'ok') countHealthLines(archive.content, counters);
+  if (active.status === 'ok') countHealthLines(active.content, counters);
 
   const sessions = new Map<string, HealthSession>();
   const ensureSession = (sessionId: string): HealthSession => {
@@ -312,29 +356,33 @@ function readHealth(projectPath: string, healthPath: string): HealthSummary {
     sessions.set(sessionId, created);
     return created;
   };
-  for (const abort of aborts.values()) {
+  for (const abort of counters.aborts.values()) {
     const session = ensureSession(abort.sessionId);
     session.aborts += 1;
     session.reasons.add(abort.reason);
   }
-  for (const sessionId of quiet.values()) {
+  for (const sessionId of counters.quiet.values()) {
     ensureSession(sessionId).quiet += 1;
   }
 
   return {
     status: 'ok',
-    skipped,
-    aborts: aborts.size,
-    quiet: quiet.size,
-    abortOk: abortOk.size,
-    abortFailed: abortFailed.size,
+    rotatedOnly: active.status === 'missing' && archive.status === 'ok',
+    files,
+    skipped: counters.skipped,
+    aborts: counters.aborts.size,
+    quiet: counters.quiet.size,
+    abortOk: counters.abortOk.size,
+    abortFailed: counters.abortFailed.size,
     sessions,
   };
 }
 
-function emptyHealth(status: 'missing' | 'unreadable'): HealthSummary {
+function emptyHealth(status: 'missing' | 'unreadable', files: string[]): HealthSummary {
   return {
     status,
+    rotatedOnly: false,
+    files,
     skipped: 0,
     aborts: 0,
     quiet: 0,
@@ -456,6 +504,11 @@ function printLedgerSummary(
   const health = readHealth(projectPath, healthPath);
   console.log('=== Watchdog incidents ===');
   console.log(`healthLog=${resolvedHealthPath}`);
+  const healthStatus =
+    health.status === 'ok' && health.rotatedOnly ? 'rotated-copy-only' : health.status;
+  console.log(`healthLogStatus=${healthStatus}`);
+  const healthFiles = health.files.map(file => safePath(join(projectPath, file)) ?? 'unknown');
+  console.log(`healthLogFiles=${healthFiles.length > 0 ? healthFiles.join(',') : 'none'}`);
   if (health.status !== 'ok') {
     console.log(
       `abortIncidents=unknown quietWarnings=unknown (${health.status === 'missing' ? 'no health log file' : 'health log unreadable'}; incident counts unknown, not zero)`,

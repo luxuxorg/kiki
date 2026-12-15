@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadConfig, DEFAULT_HEALTH } from '../../src/cli/config';
 
 describe('loadConfig health section', () => {
@@ -51,6 +54,23 @@ describe('loadConfig health section', () => {
       loopRepeatCount: 3,
       watchAllSubagents: false,
       logPath: '.agentic/kiki/health_log.jsonl',
+      logMaxBytes: 5242880,
     });
+  });
+});
+
+describe('health log ignore rules', () => {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+  it('ignores the active and rotated default health log paths', () => {
+    const lines = readFileSync(path.join(repoRoot, '.gitignore'), 'utf8').split(/\r?\n/);
+    expect(lines).toContain('.agentic/kiki/health_log.jsonl');
+    expect(lines).toContain('.agentic/kiki/health_log.1.jsonl');
+
+    const result = spawnSync('git', ['check-ignore', '.agentic/kiki/health_log.1.jsonl'], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+    });
+    expect(result.status).toBe(0);
   });
 });
