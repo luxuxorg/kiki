@@ -195,6 +195,17 @@ function versionOf(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
+export function distVersionFailure(distConfig: string, next: string): string | undefined {
+  const matches = [...distConfig.matchAll(/^export const KIKI_VERSION = (['"])([^'"\r\n]+)\1;$/gm)];
+  if (matches.length !== 1) {
+    return 'dist/cli/config.js must contain exactly one anchored KIKI_VERSION export';
+  }
+  if (matches[0][2] !== next) {
+    return `dist/cli/config.js KIKI_VERSION '${matches[0][2]}' is not '${next}'`;
+  }
+  return undefined;
+}
+
 function changelogAlreadyPrepared(text: string, next: string, date: string): boolean {
   const unreleased = [...text.matchAll(/^## \[Unreleased\][ \t]*$/gm)];
   const dated = [
@@ -662,12 +673,8 @@ async function checkInvariants(
   }
 
   if (distConfig !== undefined) {
-    const matches = [...distConfig.matchAll(/^export const KIKI_VERSION = (['"])([^'"\r\n]+)\1;$/gm)];
-    if (matches.length !== 1) {
-      failures.push('dist/cli/config.js must contain exactly one anchored KIKI_VERSION export');
-    } else if (matches[0][2] !== next) {
-      failures.push(`dist/cli/config.js KIKI_VERSION '${matches[0][2]}' is not '${next}'`);
-    }
+    const failure = distVersionFailure(distConfig, next);
+    if (failure !== undefined) failures.push(failure);
   }
 
   if (changelog !== undefined) {

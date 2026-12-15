@@ -6,7 +6,7 @@ It runs only in a Kiki source checkout and reads Git history only through `git l
 
 ```bash
 npm run release --                  # dry run: validate only; no checkout writes
-npm run release -- --apply          # copy a fully validated candidate back
+npm run release -- --apply          # write release source files and rebuild dist
 npm run release -- --bump minor     # auto (default), major, minor or patch
 npm run release -- --since <ref>    # explicit baseline; range is <ref>..HEAD
 npm run release -- --security-exception <reason>  # approve high/critical findings
@@ -49,12 +49,17 @@ Changelog generation is deterministic and mandatory: an empty `[Unreleased]` sec
 filled from the commit range, then renamed to a dated heading with a fresh empty
 `[Unreleased]` above it. Existing human-authored content is never rewritten.
 
-Before `--apply`, any untracked or ignored file under `dist/` causes a collision refusal
-(a dry run reports that apply would refuse). Apply snapshots the four version/changelog
-files and the entire `dist/` tree, writes the candidate back, then verifies every byte in
-both directions; any write or verification failure restores the snapshot and reports the
-retained backup location. A failed apply never leaves a partial release behind. Both
-modes print manual `git add`/`git commit`/tag/push next steps but never execute them.
+`--apply` snapshots the four version/changelog source files, writes the candidate
+back, then verifies every byte in both directions; any write or verification failure
+restores the snapshot and reports the retained backup location. After that source
+transaction succeeds, apply clears the generated `dist/` directory in the checkout
+without following a symlink outside it, runs `npm run build` there, and verifies that
+the emitted `dist/cli/config.js` has exactly one anchored `KIKI_VERSION` export matching
+the approved next version. A cleanup, build or emitted-version failure is a post-write
+failure: the verified source files stay written (generated `dist/` is reproducible from
+them) and the command rejects without reporting success. Generated `dist/` is never
+copied back or rolled back. Both modes print manual `git add`/`git commit`/tag/push next
+steps but never execute them.
 
 Dependency `.bin` links are rewritten as candidate-owned POSIX `/bin/sh` shims.
 Node-shebang (or `.js`/`.mjs`/`.cjs`) entrypoints run through the current Node binary

@@ -39,6 +39,8 @@
   },
   "scripts": {
     "build": "tsc",
+    "pretest": "npm run build",
+    "prepack": "npm run build",
     "test": "vitest run",
     "test:watch": "vitest",
     "cli": "node dist/cli/index.js",

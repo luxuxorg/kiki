@@ -9,13 +9,14 @@ import {
   readlink,
   realpath,
   rename,
+  rm,
   stat,
   writeFile,
 } from 'node:fs/promises';
 import type { Stats } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { applyCandidate, scanDistCollisions, type ApplyHooks } from '../release-apply.js';
+import { applyCandidate, type ApplyHooks } from '../release-apply.js';
 import {
   changedPaths,
   createCandidate,
@@ -24,7 +25,7 @@ import {
   type CommandRunner,
   type TreeSnapshot,
 } from '../release-candidate.js';
-import { runCandidateGates, type GateResult } from '../release-gates.js';
+import { distVersionFailure, runCandidateGates, type GateResult } from '../release-gates.js';
 import {
   decideVersion,
   parseReleaseArgs,
@@ -68,7 +69,8 @@ const HELP_LINES = [
   'Usage: npm run release -- [--apply] [--bump auto|major|minor|patch] [--since <ref>] [--security-exception <reason>]',
   '',
   'Validates a fully transformed release candidate in an isolated temporary copy.',
-  'The default is a dry run; --apply copies the verified candidate back with rollback.',
+  'The default is a dry run; --apply writes the four verified release source files with rollback, then rebuilds dist/ in the checkout.',
+  'A post-apply build or emitted-version failure keeps the verified source files; generated dist/ is not rolled back.',
   '--security-exception <reason> records an approved high/critical audit exception; INCOMPLETE audits cannot be excepted.',
   'Kiki never commits, tags, pushes, or publishes.',
 ];
@@ -91,11 +93,6 @@ function escapeRegExp(value: string): string {
 function isWithin(root: string, target: string): boolean {
   const rel = relative(root, target);
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
-}
-
-function summarizePaths(paths: string[]): string {
-  const shown = paths.slice(0, 20);
-  return `${shown.join(', ')}${paths.length > shown.length ? ', …' : ''}`;
 }
 
 function shortHash(bytes: Buffer): string {
@@ -448,7 +445,7 @@ function reportManualNextSteps(
   securityException?: string,
 ): void {
   log('Manual next steps (not executed):');
-  log(`  git add ${REQUIRED_TRACKED.join(' ')} dist`);
+  log(`  git add ${REQUIRED_TRACKED.join(' ')}`);
   log(`  git commit -m "feat: release v${next}"`);
   log('  # Optional tag (separate authorization required):');
   log(`  git tag v${next}`);
@@ -553,6 +550,94 @@ const defaultRunner: CommandRunner = async (file, args, options) => {
   }
 };
 
+function sanitizeBuildDetail(value: string): string {
+  return value
+    .replace(/https?:\/\/[^\s)>"']+/gi, '<url>')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 600);
+}
+
+async function clearCheckoutDist(checkoutRoot: string): Promise<void> {
+  const dist = join(checkoutRoot, 'dist');
+  let info;
+  try {
+    info = await lstat(dist);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+  if (info.isSymbolicLink() || !info.isDirectory()) {
+    throw new Error('checkout dist is not a plain directory; refusing to clear it');
+  }
+  const distReal = await realpath(dist);
+  if (!isWithin(checkoutRoot, distReal) || !distReal.startsWith(checkoutRoot + sep)) {
+    throw new Error('checkout dist resolves outside the checkout; refusing to clear it');
+  }
+  await rm(distReal, { recursive: true, force: true });
+}
+
+async function rebuildCheckoutDist(
+  checkout: string,
+  next: string,
+  runner: CommandRunner,
+  env: NodeJS.ProcessEnv,
+): Promise<void> {
+  let checkoutRoot: string;
+  try {
+    checkoutRoot = await realpath(checkout);
+  } catch (error) {
+    throw new Error(
+      `release: post-apply dist cleanup failed: ${errorMessage(error)}; source release files were written and not rolled back.`,
+      { cause: error },
+    );
+  }
+  try {
+    await clearCheckoutDist(checkoutRoot);
+  } catch (error) {
+    throw new Error(
+      `release: post-apply dist cleanup failed: ${errorMessage(error)}; source release files were written and not rolled back.`,
+      { cause: error },
+    );
+  }
+
+  let result;
+  try {
+    result = await runner('npm', ['run', 'build'], { cwd: checkoutRoot, env });
+  } catch (error) {
+    throw new Error(
+      `release: post-apply build failed (subprocess could not be started: ${sanitizeBuildDetail(errorMessage(error))}); source release files were written and not rolled back.`,
+      { cause: error },
+    );
+  }
+  if (result.signal !== undefined && result.signal !== null) {
+    throw new Error(
+      `release: post-apply build failed (terminated by signal ${String(result.signal)}); source release files were written and not rolled back.`,
+    );
+  }
+  if (typeof result.status !== 'number' || result.status !== 0) {
+    const detail = sanitizeBuildDetail(result.stderr ?? '');
+    throw new Error(
+      `release: post-apply build failed (exit ${String(result.status)})${detail === '' ? '' : `: ${detail}`}; source release files were written and not rolled back.`,
+    );
+  }
+
+  let distConfig: string;
+  try {
+    distConfig = await readFile(join(checkoutRoot, 'dist', 'cli', 'config.js'), 'utf8');
+  } catch {
+    throw new Error(
+      'release: post-apply verification failed: emitted dist/cli/config.js is missing or unreadable; source release files were written and not rolled back.',
+    );
+  }
+  const versionFailure = distVersionFailure(distConfig, next);
+  if (versionFailure !== undefined) {
+    throw new Error(
+      `release: post-apply verification failed: ${versionFailure}; source release files were written and not rolled back.`,
+    );
+  }
+}
+
 export async function prepareRelease(
   checkout: string,
   options: ReleaseOptions,
@@ -574,7 +659,7 @@ export async function prepareRelease(
     deps.log(`Release ${options.apply ? 'apply' : 'dry run'}: ${checkoutPath}`);
     deps.log(
       options.apply
-        ? 'Mode: apply (verified candidate copy-back)'
+        ? 'Mode: apply (verified release source write-back; dist rebuilt in checkout)'
         : 'Mode: dry run (validation only; no checkout writes)',
     );
     if (options.securityException !== undefined && options.securityException.trim() !== '') {
@@ -655,20 +740,12 @@ export async function prepareRelease(
       );
     }
 
-    const collisions = await scanDistCollisions(checkoutPath, tracked);
-    if (collisions.length > 0) {
-      const detail = `${collisions.length} colliding dist path(s): ${summarizePaths(collisions)}; move or explicitly integrate them before applying.`;
-      if (options.apply) throw new Error(`release: apply refused: ${detail}`);
-      deps.log(`Collision preview: apply would refuse: ${detail}`);
-    }
-
     const after = await snapshotForReport(candidate.root);
     reportChangedFiles(candidate.before, after, deps.log);
 
     let applied = false;
     if (options.apply) {
       const applyResult = await applyCandidate(checkoutPath, candidate, deps.applyHooks);
-      applied = true;
       if (await pathExists(applyResult.backupRoot)) {
         const preserved = await preserveApplyBackups(candidate);
         if (preserved === undefined) {
@@ -681,12 +758,19 @@ export async function prepareRelease(
       } else {
         deps.log('Apply backup removed after verified apply.');
       }
+      await rebuildCheckoutDist(
+        checkoutPath,
+        version.next,
+        deps.runner,
+        candidate.npmEnv,
+      );
+      applied = true;
     }
 
     reportManualNextSteps(version.next, deps.log, options.securityException);
     deps.log(
       applied
-        ? 'Applied: true (verified candidate copied back).'
+        ? 'Applied: true (verified release source files written; dist rebuilt).'
         : 'Applied: false (dry run; no checkout writes).',
     );
     deps.log('Kiki performed no commit/tag/push/publish.');

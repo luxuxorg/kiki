@@ -77,10 +77,9 @@ const DEFAULT_TRACKED: Record<string, string> = {
   'src/cli/config.ts': "export const KIKI_VERSION = '2.2.0';\n",
   'CHANGELOG.md':
     '# Changelog\n\n## [Unreleased]\n\n## [2.2.0] — 2026-01-01\n\n- Initial fixture release.\n',
-  'dist/cli/config.js': "export const KIKI_VERSION = '2.2.0';\n",
-  'dist/stale.js': "export const STALE = true;\n",
   '.gitignore': [
     'node_modules/',
+    'dist/',
     'tmp/',
     '.agentic/routing_log.jsonl',
     '.agentic/cache/',

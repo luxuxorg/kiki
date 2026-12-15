@@ -335,6 +335,7 @@ async function prepareInvariantCandidate(
     await rm(join(candidate.root, output), { force: true });
   }
   if (options.omitOutput !== true) {
+    await mkdir(join(candidate.root, 'dist', 'cli'), { recursive: true });
     await writeFile(join(candidate.root, 'dist/cli/config.js'), fakeConfigModule(distVersion, pluginVersion));
     await writeDistributableOutputs(candidate);
   }
@@ -1001,12 +1002,12 @@ describe('invariants and validateCandidate', () => {
     await expect(validateCandidate(deleted, NEXT, DATE)).rejects.toThrow(/allowlist|outside/i);
   });
 
-  it('allows stale tracked dist deletions and generated dist additions', async () => {
+  it('allows generated dist additions without assuming a tracked dist tree', async () => {
     const candidate = await newCandidate();
+    expect(candidate.before.has('dist/cli/config.js')).toBe(false);
     await prepareInvariantCandidate(candidate);
 
     await expect(validateCandidate(candidate, NEXT, DATE)).resolves.toBeUndefined();
-    expect(existsSync(join(candidate.root, 'dist/stale.js'))).toBe(false);
     expect(existsSync(join(candidate.root, 'dist/cli/config.js'))).toBe(true);
   });
 

@@ -2,7 +2,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
-  appendFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -215,6 +214,10 @@ function createRunner(fake: FakeRunnerOptions = {}): {
       await writeGateArtifacts(callOptions.cwd);
       return ok('test ok\n');
     }
+    if (file === 'npm' && args[0] === 'run' && args[1] === 'build') {
+      await writeBuiltDist(callOptions.cwd, next);
+      return ok('build ok\n');
+    }
     if (file === 'npm' && args[0] === 'audit') {
       if (fake.audit !== undefined) return fake.audit();
       return { status: 0, stdout: auditJson(), stderr: '' };
@@ -339,12 +342,6 @@ function withoutInodes(
     }
   }
   return copy;
-}
-
-function addIgnoredDistCollision(relativePath = 'dist/ignored.bin'): void {
-  mkdirSync(join(fixture.checkout, '.git', 'info'), { recursive: true });
-  appendFileSync(join(fixture.checkout, '.git', 'info', 'exclude'), `\n${relativePath}\n`);
-  fixture.write(relativePath, 'ignored collision\n');
 }
 
 async function failure(promise: Promise<unknown>): Promise<Error> {
@@ -1048,10 +1045,11 @@ describe('gate and security failures', () => {
 });
 
 describe('apply command', () => {
-  it('applies the four targets plus dist only after every gate passes', async () => {
+  it('applies the four targets and rebuilds dist only after every gate passes', async () => {
     await addEmptyCommit('feat: add release command');
     await addEmptyCommit('fix: correct release output');
     fixture.makeApplyClean();
+    fixture.write('dist/stale.js', 'export const STALE = true;\n');
     const logs: string[] = [];
     const { runner, calls } = createRunner({ next: '2.3.0' });
     const sentinelBefore = checkoutState();
@@ -1089,6 +1087,12 @@ describe('apply command', () => {
     const applyTestCalls = calls.filter((call) => call.file === 'npm' && call.args[0] === 'test');
     expect(applyTestCalls).toHaveLength(1);
     expect(applyTestCalls[0].args).toEqual(['test']);
+    const postApplyBuildCalls = calls.filter(
+      (call) => call.file === 'npm' && call.args[0] === 'run' && call.args[1] === 'build',
+    );
+    expect(postApplyBuildCalls).toHaveLength(1);
+    expect(realpathSync(postApplyBuildCalls[0].options.cwd)).toBe(realpathSync(fixture.checkout));
+    expect(postApplyBuildCalls[0].options.cwd).not.toBe(compilerCalls[0].options.cwd);
     expect(JSON.parse(fixture.read('package.json').toString()).version).toBe('2.3.0');
     expect(JSON.parse(fixture.read('package-lock.json').toString()).version).toBe('2.3.0');
     expect(JSON.parse(fixture.read('package-lock.json').toString()).packages[''].version).toBe('2.3.0');
@@ -1102,6 +1106,7 @@ describe('apply command', () => {
     for (const output of DISTRIBUTABLE_OUTPUTS) {
       expect(existsSync(join(fixture.checkout, ...output.split('/')))).toBe(true);
     }
+    expect(fixture.read('dist/cli/config.js').toString()).toContain("KIKI_VERSION = '2.3.0'");
     const sentinelAfter = checkoutState();
     expect(sentinelAfter.ignored).toBe(sentinelBefore.ignored);
     expect(sentinelAfter.env).toBe(sentinelBefore.env);
@@ -1116,6 +1121,126 @@ describe('apply command', () => {
     expectLog(logs, /backup removed after verified apply/i);
     expect(logs.at(-1)).toBe('Kiki performed no commit/tag/push/publish.');
     expectNoCandidateState();
+  });
+
+  it('keeps all release files on post-apply build failure', async () => {
+    await addEmptyCommit('feat: add release command');
+    fixture.makeApplyClean();
+    const logs: string[] = [];
+    let expected: Record<string, Buffer> | undefined;
+    let candidateCwd = '';
+    const { runner, calls } = createRunner({
+      next: '2.3.0',
+      onCall: async (call) => {
+        if (
+          expected === undefined &&
+          call.file === process.execPath &&
+          isTsc(call.args[0] ?? '') &&
+          !call.args.includes('--noEmit')
+        ) {
+          candidateCwd = realpathSync(call.options.cwd);
+          expected = Object.fromEntries(
+            TARGET_FILES.map((relativePath) => [
+              relativePath,
+              readFileSync(join(candidateCwd, relativePath)),
+            ]),
+          );
+        }
+        if (call.file === 'npm' && call.args[0] === 'run' && call.args[1] === 'build') {
+          return { status: 2, stdout: '', stderr: 'post-apply build exploded\n' };
+        }
+        return undefined;
+      },
+    });
+
+    const error = await failure(
+      prepareRelease(fixture.checkout, options({ apply: true }), deps(runner, logs)),
+    );
+
+    expect(error.message).toMatch(/post-apply build failed/i);
+    expect(error.message).toContain('post-apply build exploded');
+    expect(error.message).toMatch(/source release files were written/i);
+    expect(expected).toBeDefined();
+    for (const relativePath of TARGET_FILES) {
+      expect(readFileSync(join(fixture.checkout, relativePath)).equals(expected![relativePath])).toBe(true);
+    }
+    expect(logs.some((line) => line.includes('Applied: true'))).toBe(false);
+    const buildCalls = calls.filter(
+      (call) => call.file === 'npm' && call.args[0] === 'run' && call.args[1] === 'build',
+    );
+    expect(buildCalls).toHaveLength(1);
+    expect(realpathSync(buildCalls[0].options.cwd)).toBe(realpathSync(fixture.checkout));
+    expect(realpathSync(buildCalls[0].options.cwd)).not.toBe(candidateCwd);
+    expectNoCandidateState();
+  });
+
+  it('keeps all release files when emitted version is missing or stale', async () => {
+    for (const scenario of ['missing', 'stale'] as const) {
+      if (scenario === 'stale') {
+        fixture.cleanup();
+        fixture = createReleaseFixture();
+        installFixtureTools();
+      }
+      await addEmptyCommit('feat: add release command');
+      fixture.makeApplyClean();
+      fixture.write('dist/cli/config.js', "export const KIKI_VERSION = '2.3.0';\n");
+      const logs: string[] = [];
+      let expected: Record<string, Buffer> | undefined;
+      let candidateCwd = '';
+      const { runner, calls } = createRunner({
+        next: '2.3.0',
+        onCall: async (call) => {
+          if (
+            expected === undefined &&
+            call.file === process.execPath &&
+            isTsc(call.args[0] ?? '') &&
+            !call.args.includes('--noEmit')
+          ) {
+            candidateCwd = realpathSync(call.options.cwd);
+            expected = Object.fromEntries(
+              TARGET_FILES.map((relativePath) => [
+                relativePath,
+                readFileSync(join(candidateCwd, relativePath)),
+              ]),
+            );
+          }
+          if (call.file === 'npm' && call.args[0] === 'run' && call.args[1] === 'build') {
+            if (scenario === 'stale') {
+              const file = join(call.options.cwd, 'dist', 'cli', 'config.js');
+              await mkdir(join(call.options.cwd, 'dist', 'cli'), { recursive: true });
+              await writeFile(file, "export const KIKI_VERSION = '2.2.0';\n");
+            }
+            return { status: 0, stdout: 'no-op build\n', stderr: '' };
+          }
+          return undefined;
+        },
+      });
+
+      const error = await failure(
+        prepareRelease(fixture.checkout, options({ apply: true }), deps(runner, logs)),
+      );
+
+      expect(error.message).toMatch(/post-apply verification failed/i);
+      expect(error.message).toMatch(/source release files were written/i);
+      if (scenario === 'missing') {
+        expect(error.message).toMatch(/dist\/cli\/config\.js.*missing|missing.*dist\/cli\/config\.js/i);
+        expect(existsSync(join(fixture.checkout, 'dist', 'cli', 'config.js'))).toBe(false);
+      } else {
+        expect(error.message).toMatch(/KIKI_VERSION '2\.2\.0' is not '2\.3\.0'/i);
+      }
+      expect(expected).toBeDefined();
+      for (const relativePath of TARGET_FILES) {
+        expect(readFileSync(join(fixture.checkout, relativePath)).equals(expected![relativePath])).toBe(true);
+      }
+      expect(logs.some((line) => line.includes('Applied: true'))).toBe(false);
+      const buildCalls = calls.filter(
+        (call) => call.file === 'npm' && call.args[0] === 'run' && call.args[1] === 'build',
+      );
+      expect(buildCalls).toHaveLength(1);
+      expect(realpathSync(buildCalls[0].options.cwd)).toBe(realpathSync(fixture.checkout));
+      expect(realpathSync(buildCalls[0].options.cwd)).not.toBe(candidateCwd);
+      expectNoCandidateState();
+    }
   });
 
   it('preserves and relocates the retained backup on apply failure without misreporting restoration', async () => {
@@ -1139,7 +1264,6 @@ describe('apply command', () => {
             injected = true;
             const roots = [...releaseTempRoots()].filter((root) => root.startsWith(testTmp + sep));
             candidateRunRoot = roots.length === 1 ? realpathSync(roots[0]) : '';
-            fixture.write('dist/late-external.txt', 'EXTERNAL_LATE_EDIT\n');
             throw new Error('injected copy failure');
           },
         }),
@@ -1148,17 +1272,11 @@ describe('apply command', () => {
 
     expect(error.message).toMatch(/injected copy failure/);
     expect(error.message).toMatch(/target writes restored/i);
-    expect(error.message).toMatch(/dist was not modified/i);
-    expect(error.message).not.toMatch(/dist tree restored/i);
     expect(candidateRunRoot).not.toBe('');
     const backup = expectPreservedBackup(error, candidateRunRoot);
     expect(readFileSync(join(backup, 'targets', 'package.json')).length).toBeGreaterThan(0);
 
-    expect(fixture.read('dist/late-external.txt').toString()).toBe('EXTERNAL_LATE_EDIT\n');
-    const after = checkoutState();
-    expect(after.dist?.['late-external.txt']).toBeDefined();
-    if (after.dist !== null) delete after.dist['late-external.txt'];
-    expect(after).toEqual(before);
+    expect(checkoutState()).toEqual(before);
     expect(snapshotEntries(join(fixture.checkout, '.git'))).toEqual(gitBefore);
     expect(snapshotEntries(join(fixture.checkout, 'node_modules'))).toEqual(dependenciesBefore);
     expect(snapshotEntries(syntheticHome)).toEqual(homeBefore);
@@ -1188,7 +1306,6 @@ describe('apply command', () => {
 
     expect(error.message).toMatch(/apply failed|verification|mismatch|changed/i);
     expect(error.message).toMatch(/target writes restored/i);
-    expect(error.message).toMatch(/dist tree restored/i);
     expect(candidateRunRoot).not.toBe('');
     const backup = expectPreservedBackup(error, candidateRunRoot);
     expect(existsSync(backup)).toBe(true);
@@ -1282,41 +1399,6 @@ describe('apply command', () => {
     }
   });
 
-  it('refuses ignored dist collisions in apply while dry-run completes with a would-refuse preview', async () => {
-    await addEmptyCommit('feat: add release command');
-    fixture.makeApplyClean();
-    addIgnoredDistCollision();
-    const status = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], {
-      cwd: fixture.checkout,
-      encoding: 'utf8',
-    });
-    expect(status).toBe('');
-    const before = sourceState();
-
-    const dryLogs: string[] = [];
-    const dryRun = createRunner({ next: '2.3.0' });
-    const dryResult = await prepareRelease(
-      fixture.checkout,
-      options(),
-      deps(dryRun.runner, dryLogs),
-    );
-    expect(dryResult.applied).toBe(false);
-    expectLog(dryLogs, /would refuse: 1 colliding dist path/);
-    expect(fixture.read('dist/ignored.bin').toString()).toBe('ignored collision\n');
-
-    const applyRun = createRunner({ next: '2.3.0' });
-    const error = await failure(
-      prepareRelease(
-        fixture.checkout,
-        options({ apply: true }),
-        deps(applyRun.runner, []),
-      ),
-    );
-    expect(error.message).toMatch(/apply refused: 1 colliding dist path/);
-    expect(error.message).toContain('dist/ignored.bin');
-    expectSourceUnchanged(before);
-    expectNoCandidateState();
-  });
 });
 
 describe('report and real CLI subprocess fixtures', () => {
