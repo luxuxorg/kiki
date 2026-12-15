@@ -67,10 +67,16 @@ describe('health log ignore rules', () => {
     expect(lines).toContain('.agentic/kiki/health_log.jsonl');
     expect(lines).toContain('.agentic/kiki/health_log.1.jsonl');
 
-    const result = spawnSync('git', ['check-ignore', '.agentic/kiki/health_log.1.jsonl'], {
+    const workTree = spawnSync('git', ['rev-parse', '--is-inside-work-tree'], {
       cwd: repoRoot,
       encoding: 'utf8',
     });
-    expect(result.status).toBe(0);
+    if (workTree.status === 0 && workTree.stdout.trim() === 'true') {
+      const result = spawnSync('git', ['check-ignore', '.agentic/kiki/health_log.1.jsonl'], {
+        cwd: repoRoot,
+        encoding: 'utf8',
+      });
+      expect(result.status).toBe(0);
+    }
   });
 });

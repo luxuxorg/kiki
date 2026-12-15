@@ -116,9 +116,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   recovery is described in `docs/README.md`. Active
   `docs/superpowers/specs/`, `docs/superpowers/plans/` and `.agentic/reviews/`
   remain with `.gitkeep` files.
-- Dead project artifacts `scripts/update-agents.sh` and
-  `.opencode/docs/agentic-workflow.md`, plus the obsolete `.gitignore` entry for
-  `.agentic/kiki/migration.json`.
+- Dead project artifacts (the obsolete project agent-update script and the
+  static workflow doc under `.opencode/docs/`), plus the obsolete `.gitignore`
+  entry for `.agentic/kiki/migration.json`.
 
 ## [4.1.0] — 2026-12-14
 
