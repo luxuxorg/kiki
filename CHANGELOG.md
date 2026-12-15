@@ -6,6 +6,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Health-log rotation:** `health.logMaxBytes` (positive integer, default
+  `5242880` / 5 MiB) bounds the watchdog health log to the active file plus at
+  most one rotated copy. Before appending, a regular active file whose size plus
+  the next full JSONL line would exceed the limit is renamed with `.1` inserted
+  before its extension (`.agentic/kiki/health_log.jsonl` →
+  `.agentic/kiki/health_log.1.jsonl`; extensionless names get `.1` appended),
+  replacing any older copy, and the full new line starts a fresh active file. A
+  line reaching the limit exactly is appended; no line is truncated or
+  discarded. For one writer on regular files with successful rotation and fitting
+  records, each file stays within the limit and the total is at most twice the
+  limit (exactly double allowed). Two documented exceptions apply: a single
+  record larger than the limit is written intact into a fresh active file, and a
+  pre-existing oversized legacy log is adopted byte-for-byte as the archive until
+  the next rotation replaces it. Concurrent sessions can overshoot between check
+  and append or replace an archive earlier; symlinks/non-regular paths are not
+  rotated and inspection/rename failure never blocks the append or reaches the
+  watchdog. `.gitignore` adds `.agentic/kiki/health_log.1.jsonl`; projects with a
+  custom `health.logPath` must ignore their active and rotated paths themselves
+  so the working tree stays clean for release `--apply`.
+- **Optional diagnostics plugin:** the usage diagnostics and summary moved to a
+  repo-local plugin under `tools/diagnostics/` with `npm run build:diagnostics`,
+  `npm run test:diagnostics` and `npm run stats -- [path]`. The plugin reports id
+  `kiki-diagnostics`, is registered manually by absolute package directory in the
+  global `plugins` list, and remains inactive without the explicit
+  `diagnostics.enabled: true` opt-in in `.agentic/kiki/config.json` (no hooks, no
+  writes, no ledger). The ledger stays fixed at
+  `.agentic/kiki/run_ledger.jsonl`, append-only and not configurable. `stats`
+  reads existing ledgers regardless of the current collection setting and now
+  reads the rotated health log first, then the active file, reporting
+  `healthLogStatus` as `ok`, `missing`, `unreadable` or `rotated-copy-only`,
+  listing the files read, and printing unknown rather than zero incident counts
+  when missing or unreadable. The orchestrator prompt's dispatch-label and
+  comparison-marker rules apply only when the project sets `diagnostics.enabled`
+  to `true` (read from the project config, no command); the plugin still needs
+  registration to collect, and users should remove the key when the plugin is not
+  registered.
+- **Maintainer release tool:** release preparation and validation now live under
+  `tools/release/` and run as `npm run release -- [--apply] [--bump ...]
+  [--since <ref>] [--security-exception <reason>]`, with `npm run test:release`
+  for the tool's test suite. The tool remains validation-only and never commits,
+  tags, pushes or publishes.
+
 ### Changed
 
 - **Penpot local MCP rule in bundled `kiki-gui-skill`:** the managed skill adds a
@@ -19,6 +63,62 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   tests (5 files, 92 tests), build and lint passed; the full suite was not green
   because six tests require the missing `OPENCODE_TEST_BINARY` and one
   `lint-config` timeout passed in isolation. No live-load check is claimed.
+
+- **Release apply and generated `dist/`:** `--apply` still snapshots, writes and
+  verifies the four version/changelog source files with rollback, but no longer
+  copies, collision-checks or backs up `dist/`. After the source transaction
+  succeeds it clears the checkout `dist/` (without following a symlink outside
+  the checkout), runs `npm run build`, and verifies exactly one anchored
+  `KIKI_VERSION` export in the emitted `dist/cli/config.js` matching the next
+  version. Cleanup, build or emitted-version failure is a post-write failure: the
+  verified source files stay written, generated `dist/` is never rolled back or
+  copied back, and the command rejects without success. `--apply` requires a
+  clean working tree including untracked files.
+
+- **`dist/` is no longer versioned:** the package build output and the tools'
+  build outputs are generated and Git-ignored. `package.json` gains `pretest`
+  and `prepack` hooks running `npm run build`; the package still ships only
+  `dist/`. Because the global `kiki` launcher and a checkout-based plugin
+  registration execute the checkout's `dist/`, run `npm run build` after a pull,
+  merge or clean that removes it.
+
+- **Diagnostics separated from the core:** `src/` no longer parses,
+  defaults, validates or scaffolds a `diagnostics` config field and no longer
+  dispatches `stats`; an existing project `diagnostics` entry is preserved and
+  read only by the optional plugin. Watchdog evaluation and the routing-log
+  entry format `{ timestamp, agent, model }` are unchanged, and opted-in records
+  keep their previous metadata-only shape. The orchestrator prompt's dispatch
+  label and comparison-marker rules are conditional on the project opt-in as
+  described above; `kiki update` shows the prompt diff through normal prompt
+  refresh.
+
+- **Compact historical permission catalog:** the large literal rule sequence
+  table in `src/cli/permission-consolidation.ts` is represented as grouped
+  entries per role, preserving per-role membership and generated/custom
+  classification; `LAST_V3_TERRITORIES` remains separate.
+
+- **Current README and metadata:** `README.md` is now a current operator guide
+  with dated snapshots, stale version/static-routing claims, duplicated rule
+  text and eval links removed; it points to the generated workflow and prompts
+  as normative rules and links the release and diagnostics tool READMEs and
+  `docs/README.md` recovery instructions. `package.json` description and
+  keywords now describe OpenCode 2 agent orchestration, native agents, the
+  structured workflow, role permissions and the `/kiki` model menu without
+  former static-routing/parallel-execution or `ai`/`routing` claims.
+
+### Removed
+
+- `kiki release` and `kiki stats` are no longer core CLI commands; use
+  `npm run release -- ...` and `npm run stats -- [path]` instead.
+- Earlier project history (specifications, plans, reviews, migrations,
+  research, tasks and eval artifacts) was archived in the local annotated tag
+  `archive/pre-simplification-2026-12-14` and removed from the active tree;
+  recovery is described in `docs/README.md`. Active
+  `docs/superpowers/specs/`, `docs/superpowers/plans/` and `.agentic/reviews/`
+  remain with `.gitkeep` files.
+- Dead project artifacts `scripts/update-agents.sh` and
+  `.opencode/docs/agentic-workflow.md`, plus the obsolete `.gitignore` entry for
+  `.agentic/kiki/migration.json`.
 
 ## [4.1.0] — 2026-12-14
 

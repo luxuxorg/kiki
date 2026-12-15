@@ -3,6 +3,7 @@
 `npm run release -- ...` prepares and validates a local release without performing one.
 It runs only in a Kiki source checkout and reads Git history only through `git log`,
 `git ls-files` and `git status`; it never commits, tags, pushes or publishes.
+The npm script compiles this tool under `tools/release/dist/` and runs the built CLI.
 
 ```bash
 npm run release --                  # dry run: validate only; no checkout writes
@@ -15,12 +16,13 @@ npm run release -- --help
 
 The default is a dry run, but a prior dry run is only an optional preview:
 `--apply` creates and validates its own fresh candidate. `--apply` is required
-for any checkout write and additionally requires a clean working tree. The candidate
-tree is built outside the checkout from tracked working-tree files only; untracked and
-ignored files are not part of the release. The local `node_modules` tree is byte-copied
-separately so gates run without touching or symlinking source dependencies; npm
-cache/log/tmp state is redirected to run-owned temporary paths. Local development
-dependencies must already be installed — gates never use `npx` or download tooling.
+for any checkout write and additionally requires a clean working tree, including
+untracked files. The candidate tree is built outside the checkout from tracked
+working-tree files only; untracked and ignored files are not part of the release.
+The local `node_modules` tree is byte-copied separately so gates run without
+touching or symlinking source dependencies; npm cache/log/tmp state is redirected
+to run-owned temporary paths. Local development dependencies must already be
+installed — gates never use `npx` or download tooling.
 
 Five gates run against that candidate: the candidate's own `tsc` build, the Vitest
 test suite, source-only ESLint, a full-tree `npm audit` including dev/optional/peer
@@ -58,8 +60,9 @@ the emitted `dist/cli/config.js` has exactly one anchored `KIKI_VERSION` export 
 the approved next version. A cleanup, build or emitted-version failure is a post-write
 failure: the verified source files stay written (generated `dist/` is reproducible from
 them) and the command rejects without reporting success. Generated `dist/` is never
-copied back or rolled back. Both modes print manual `git add`/`git commit`/tag/push next
-steps but never execute them.
+copied back, backed up or rolled back; only the four source files participate in the
+apply transaction and its rollback. Both modes print manual `git add`/`git commit`/tag/push
+next steps but never execute them.
 
 Dependency `.bin` links are rewritten as candidate-owned POSIX `/bin/sh` shims.
 Node-shebang (or `.js`/`.mjs`/`.cjs`) entrypoints run through the current Node binary
@@ -68,4 +71,5 @@ directly. Other linked executables are rejected. This is a POSIX-only shim mecha
 not a general Windows launcher.
 
 Run `npm run test:release` after every change to this tool, its dependencies, or the
-repository layout; its checks are not part of the core `npm test` run.
+repository layout; its checks are not part of the core `npm test` run. `dist/` outputs
+of the repository and tools are generated and ignored.

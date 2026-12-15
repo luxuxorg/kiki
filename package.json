@@ -1,14 +1,13 @@
 {
   "name": "kiki",
   "version": "4.1.0",
-  "description": "OpenCode agent orchestration framework with static routing, parallel execution, and structured workflow",
+  "description": "OpenCode 2 agent orchestration: native agents, structured workflow, role permissions and a /kiki model menu",
   "license": "MIT",
   "keywords": [
     "opencode",
-    "ai",
-    "routing",
     "agent",
-    "orchestration"
+    "orchestration",
+    "workflow"
   ],
   "repository": {
     "type": "git",
