@@ -14,7 +14,6 @@ import {
   generateHistorianTemplate,
   generateWorkflowTemplate,
 } from '../../src/cli/config';
-import { parseDispatchLabels } from '../../src/diagnostics/ledger';
 
 // The eight agent generators, keyed as the generated template names. The
 // workflow generator is deliberately excluded: it is not an agent prompt.
@@ -1209,21 +1208,26 @@ describe('orchestrator dispatch labels and requested comparisons', () => {
     const comparison = '[task:diag review cmp:trial] Check changes';
     expect(normal.split(/\s+/)).toHaveLength(5);
     expect(comparison.split(/\s+/)).toHaveLength(5);
-    expect(parseDispatchLabels(normal)).toEqual({
-      taskId: 'diag',
-      kind: 'fix',
-      comparisonGroup: 'unknown',
-    });
-    expect(parseDispatchLabels(comparison)).toEqual({
-      taskId: 'diag',
-      kind: 'review',
-      comparisonGroup: 'trial',
-    });
-    expect(parseDispatchLabels('Correct regression now')).toEqual({
-      taskId: 'unknown',
-      kind: 'unknown',
-      comparisonGroup: 'unknown',
-    });
+
+    for (const [label, config] of CONFIGS) {
+      const body = bodyOf(generateOrchestratorTemplate(config));
+      expect(body, `${label}: gate present`).toContain('**Diagnostics plugin gate:**');
+      const gateLine = body.split('\n').find(line => line.startsWith('- **Diagnostics plugin gate:**'));
+      expect(gateLine, `${label}: gate line present`).toBeDefined();
+      expect(gateLine, `${label}: gate has no command`).not.toContain('opencode plugin list');
+      expect(body, `${label}: label rule conditional`).toContain(
+        'Only when the project has opted in to the diagnostics plugin, prefix every dispatch description',
+      );
+      expect(body, `${label}: ledger rule conditional`).toContain(
+        'Only when the project has opted in to the diagnostics plugin and writing the ledger is permitted',
+      );
+      for (const [role, generator] of Object.entries(roleGenerators)) {
+        if (role === 'orchestrator') continue;
+        const roleBody = bodyOf(generator(config));
+        expect(roleBody, `${label}/${role}: no label syntax`).not.toContain('[task:<taskId> <kind>]');
+        expect(roleBody, `${label}/${role}: no writer reference`).not.toContain('createLedgerWriter');
+      }
+    }
   });
 
   it('R18_requested_comparisons_use_existing_authorized_workflow', () => {
@@ -1262,7 +1266,7 @@ describe('orchestrator dispatch labels and requested comparisons', () => {
         'known starting commit and any genuinely available result commit',
       );
       expect(body, `${label}: off writes nothing`).toMatch(
-        /when collection is off, no marker is written/i,
+        /when the project has not opted in, no marker is written/i,
       );
       expect(body, `${label}: no prompt or source copies`).toContain(
         'never copy prompts, diffs or source',

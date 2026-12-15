@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { TokenCounters } from '../server/watchdog-events.js';
+import type { TokenCounters } from './event-types.js';
 
 /** The single metadata-only ledger, relative to a project root. */
 export const LEDGER_RELATIVE_PATH = '.agentic/kiki/run_ledger.jsonl';

@@ -1,0 +1,8 @@
+{
+  "name": "kiki-diagnostics",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./server": "./dist/index.js"
+  }
+}

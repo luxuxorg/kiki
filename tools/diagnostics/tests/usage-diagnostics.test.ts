@@ -9,15 +9,19 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import plugin, {
-  loadDiagnosticsConfig,
-  type ServerContext,
-} from '../../src/server/index';
-import { createUsageDiagnostics } from '../../src/server/usage-diagnostics';
-import { readLedger, type DispatchRecord, type LedgerRecord, type SessionRecord } from '../../src/diagnostics/ledger';
-import type { OpenCodeEvent, TokenCounters } from '../../src/server/watchdog-events';
+import type { Plugin } from '@opencode/plugin';
+import plugin from '../src/index';
+import { createUsageDiagnostics } from '../src/usage-diagnostics';
+import { readLedger, type DispatchRecord, type LedgerRecord, type SessionRecord } from '../src/ledger';
+import type { OpenCodeEvent, TokenCounters } from '../src/event-types';
 
 type EventOf<T extends OpenCodeEvent['type']> = Extract<OpenCodeEvent, { type: T }>;
+
+type DiagnosticsContext = Parameters<typeof Plugin.define>[0]['setup'] extends (
+  ctx: infer C,
+) => unknown
+  ? C
+  : never;
 
 const START = Date.parse('2026-11-16T10:00:00.000Z');
 const SENTINEL = 'PROMPT_BODY_ERROR_SENTINEL_9f3c';
@@ -487,45 +491,6 @@ function writeConfig(root: string, config: Record<string, unknown>): void {
   writeFileSync(join(directory, 'config.json'), JSON.stringify(config));
 }
 
-describe('loadDiagnosticsConfig', () => {
-  let root: string;
-
-  beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), 'kiki-diagnostics-config-'));
-  });
-
-  afterEach(() => {
-    rmSync(root, { recursive: true, force: true });
-    vi.restoreAllMocks();
-  });
-
-  it('defaults to disabled when the project config is absent or malformed', () => {
-    expect(loadDiagnosticsConfig(root)).toEqual({ enabled: false });
-
-    mkdirSync(join(root, '.agentic', 'kiki'), { recursive: true });
-    writeFileSync(join(root, '.agentic', 'kiki', 'config.json'), '{not json');
-    // The file exists but is malformed.
-    expect(loadDiagnosticsConfig(root)).toEqual({ enabled: false });
-  });
-
-  it('reads only an explicit boolean enable flag from the modern project config', () => {
-    writeConfig(root, { diagnostics: { enabled: true } });
-    expect(loadDiagnosticsConfig(root)).toEqual({ enabled: true });
-
-    writeConfig(root, { diagnostics: { enabled: 'true' } });
-    expect(loadDiagnosticsConfig(root)).toEqual({ enabled: false });
-
-    // The legacy config path is not consulted for diagnostics.
-    rmSync(join(root, '.agentic', 'kiki'), { recursive: true, force: true });
-    mkdirSync(join(root, '.agentic'), { recursive: true });
-    writeFileSync(
-      join(root, '.agentic', 'config.json'),
-      JSON.stringify({ diagnostics: { enabled: true } }),
-    );
-    expect(loadDiagnosticsConfig(root)).toEqual({ enabled: false });
-  });
-});
-
 function readLedgerRecords(root: string): LedgerRecord[] {
   return readLedger(root).records;
 }
@@ -602,7 +567,7 @@ class FakeEventStream implements AsyncIterable<OpenCodeEvent> {
 }
 
 interface FakeContext {
-  ctx: ServerContext;
+  ctx: DiagnosticsContext;
   hooks: HookRecord[];
   streams: FakeEventStream[];
   event: {
@@ -649,7 +614,7 @@ function makeContext(root: string): FakeContext {
     tool,
     event,
     session,
-  } as unknown as ServerContext;
+  } as unknown as DiagnosticsContext;
   return { ctx, hooks, streams, event };
 }
 
@@ -670,29 +635,20 @@ describe('usage diagnostics plugin wiring', () => {
     vi.restoreAllMocks();
   });
 
-  it('adds no ledger and keeps exactly one hook and stream when collection is off', async () => {
+  it('adds no hook or stream and writes no ledger when collection is off', async () => {
     const h = makeContext(root);
     const cleanup = await plugin.setup(h.ctx);
 
-    expect(h.hooks).toHaveLength(1);
-    expect(h.streams).toHaveLength(1);
-
-    await h.hooks[0].handler({
-      tool: 'subagent',
-      sessionID: 'parent-session',
-      id: 'call-1',
-      input: { agent: 'kiki-reviewer', model: 'openai/gpt', description: '[task:diag review] Check changes' },
-    });
-    h.streams[0].push(createdEvent('child-session', 'parent-session', 'kiki-reviewer'));
-    await flushMicrotasks();
+    expect(h.hooks).toHaveLength(0);
+    expect(h.streams).toHaveLength(0);
     await cleanup();
 
-    expect(readRoutingEntries(root)).toHaveLength(1);
+    expect(readRoutingEntries(root)).toEqual([]);
     expect(existsSync(join(root, '.agentic', 'kiki', 'run_ledger.jsonl'))).toBe(false);
     expect(readLedgerRecords(root)).toEqual([]);
   });
 
-  it('reuses the existing hook and stream to write dispatch and session records when enabled', async () => {
+  it('owns its hook and stream to write dispatch and session records when enabled', async () => {
     writeConfig(root, { diagnostics: { enabled: true } });
     const h = makeContext(root);
     const cleanup = await plugin.setup(h.ctx);
@@ -748,9 +704,7 @@ describe('usage diagnostics plugin wiring', () => {
       partial: false,
     });
 
-    const routes = readRoutingEntries(root);
-    expect(routes).toHaveLength(1);
-    expect(Object.keys(routes[0]).sort()).toEqual(['agent', 'model', 'timestamp']);
+    expect(readRoutingEntries(root)).toEqual([]);
   });
 
   it('flushes a running session once on cleanup and ignores late events', async () => {
@@ -781,7 +735,7 @@ describe('usage diagnostics plugin wiring', () => {
     expect(readLedgerRecords(root)).toHaveLength(beforeLate.length);
   });
 
-  it('releases the logger and collector when enabled setup fails', async () => {
+  it('releases the hook and collector when enabled setup fails', async () => {
     writeConfig(root, { diagnostics: { enabled: true } });
     const h = makeContext(root);
     h.event.subscribe = () => {
@@ -811,7 +765,7 @@ describe('usage diagnostics plugin wiring', () => {
     expect(h.streams.every((stream) => stream.isClosed)).toBe(true);
   });
 
-  it('keeps routing and dispatch working when the ledger path is unwritable', async () => {
+  it('keeps the hook safe and writes nothing when the ledger path is unwritable', async () => {
     writeConfig(root, { diagnostics: { enabled: true } });
     // A directory at the ledger file path makes every ledger append fail.
     mkdirSync(join(root, '.agentic', 'kiki', 'run_ledger.jsonl'), { recursive: true });
@@ -829,7 +783,7 @@ describe('usage diagnostics plugin wiring', () => {
       ),
     ).resolves.toBeUndefined();
 
-    expect(readRoutingEntries(root)).toHaveLength(1);
+    expect(readRoutingEntries(root)).toEqual([]);
     expect(readLedger(root).records).toEqual([]);
     expect(readLedger(root).readError).not.toBeNull();
 

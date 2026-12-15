@@ -3,8 +3,8 @@ import type {
   LedgerRecord,
   SessionRecord,
   SessionStatus,
-} from '../diagnostics/ledger.js';
-import type { OpenCodeEvent, TokenCounters } from './watchdog-events.js';
+} from './ledger.js';
+import type { OpenCodeEvent, TokenCounters } from './event-types.js';
 
 export interface UsageDiagnosticsOptions {
   write: (record: LedgerRecord) => boolean;

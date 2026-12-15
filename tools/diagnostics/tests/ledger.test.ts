@@ -17,7 +17,7 @@ import {
   type DispatchRecord,
   type LedgerRecord,
   type SessionRecord,
-} from '../../src/diagnostics/ledger';
+} from '../src/ledger';
 
 const TIMESTAMP = '2026-11-16T10:00:00.000Z';
 const SENTINEL = 'PROMPT_BODY_SENTINEL_9f3c';

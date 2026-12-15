@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   createOC2Fixture,
   hasOC2Binary,
@@ -9,7 +10,7 @@ import {
   readJSONC,
   readJsonLines,
   requireOC2Binary,
-} from '../helpers/oc2-fixture';
+} from '../../../tests/helpers/oc2-fixture';
 import {
   fixtureProviderConfig,
   hasToolResult,
@@ -17,9 +18,31 @@ import {
   subagentCall,
   type FixtureReply,
   type FixtureRequest,
-} from './fixtures/oc2-provider';
-import { createLedgerWriter, type LedgerRecord } from '../../src/diagnostics/ledger';
-import { stats } from '../../src/cli/commands/stats';
+} from '../../../tests/integration/fixtures/oc2-provider';
+import { createLedgerWriter, type LedgerRecord } from '../src/ledger';
+import { stats } from '../src/stats';
+
+const DIAGNOSTICS_PACKAGE = resolve(fileURLToPath(new URL('..', import.meta.url)));
+
+function registerDiagnosticsPlugin(fixture: ReturnType<typeof createOC2Fixture>): void {
+  const global = fixture.readConfig();
+  const plugins = Array.isArray(global.plugins) ? [...global.plugins] : [];
+  if (!plugins.includes(DIAGNOSTICS_PACKAGE)) plugins.push(DIAGNOSTICS_PACKAGE);
+  fixture.writeGlobal({ ...global, plugins });
+}
+
+async function runStats(project: string): Promise<{ status: number; stdout: string; stderr: string }> {
+  const lines: string[] = [];
+  const spy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+    lines.push(args.map(String).join(' '));
+  });
+  try {
+    const status = await stats(project);
+    return { status, stdout: lines.join('\n'), stderr: '' };
+  } finally {
+    spy.mockRestore();
+  }
+}
 
 const LEDGER = '.agentic/kiki/run_ledger.jsonl';
 const ROUTING_LOG = '.agentic/kiki/routing_log.jsonl';
@@ -216,6 +239,7 @@ describe.skipIf(!hasOC2Binary())('real OC2 diagnostics evidence', () => {
     const provider = await startFixtureProvider(multiStepResponder());
     try {
       expect(fixture.runCli(['install']).status).toBe(0);
+      registerDiagnosticsPlugin(fixture);
       configureModels(fixture, provider.baseURL);
       writeDiagnostics(fixture, true);
 
@@ -293,7 +317,7 @@ describe.skipIf(!hasOC2Binary())('real OC2 diagnostics evidence', () => {
       expect(Object.keys(routing[0]).sort()).toEqual(['agent', 'model', 'timestamp']);
       expect(routing[0].agent).toBe('kiki-implementer');
 
-      const summary = fixture.runCli(['stats', fixture.project]);
+      const summary = await runStats(fixture.project);
       expect(summary.status, summary.stderr).toBe(0);
       expect(summary.stdout).toContain('collection=enabled');
       expect(summary.stdout).toContain('declaredInvocations=1 fix=1 review=0');
@@ -335,6 +359,7 @@ describe.skipIf(!hasOC2Binary())('real OC2 diagnostics evidence', () => {
     const provider = await startFixtureProvider(multiStepResponder());
     try {
       expect(fixture.runCli(['install']).status).toBe(0);
+      registerDiagnosticsPlugin(fixture);
       configureModels(fixture, provider.baseURL);
       writeDiagnostics(fixture, false);
 
@@ -350,7 +375,7 @@ describe.skipIf(!hasOC2Binary())('real OC2 diagnostics evidence', () => {
       expect(Object.keys(routing[0]).sort()).toEqual(['agent', 'model', 'timestamp']);
       expect(routing[0].agent).toBe('kiki-implementer');
 
-      const summary = fixture.runCli(['stats', fixture.project]);
+      const summary = await runStats(fixture.project);
       expect(summary.status, summary.stderr).toBe(0);
       expect(summary.stdout).toContain('collection=disabled');
       expect(summary.stdout).toContain('no ledger data');

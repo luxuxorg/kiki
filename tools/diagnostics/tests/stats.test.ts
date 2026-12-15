@@ -13,13 +13,13 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { execFileSync, execSync, spawn, spawnSync } from 'node:child_process';
-import { stats } from '../../src/cli/commands/stats';
+import { stats } from '../src/stats';
 import type {
   ComparisonRecord,
   DispatchRecord,
   LedgerRecord,
   SessionRecord,
-} from '../../src/diagnostics/ledger';
+} from '../src/ledger';
 
 const fsReadSpy = vi.hoisted(() => vi.fn());
 const actualFs = vi.hoisted(() => ({

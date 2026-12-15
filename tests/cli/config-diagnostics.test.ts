@@ -3,40 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import {
-  DEFAULT_CONFIG,
-  DEFAULT_DIAGNOSTICS,
-  DEFAULT_HEALTH,
-  loadConfig,
-  sanitizeDiagnostics,
-} from '../../src/cli/config';
+import { DEFAULT_CONFIG, DEFAULT_HEALTH, loadConfig } from '../../src/cli/config';
 import { runWizard } from '../../src/cli/commands/init';
 
-describe('sanitizeDiagnostics', () => {
-  it('pins the default-off sanitizer behavior', () => {
-    expect(sanitizeDiagnostics(undefined)).toEqual({ enabled: false });
-    expect(sanitizeDiagnostics({ enabled: 'true' })).toEqual({ enabled: false });
-    expect(sanitizeDiagnostics({ enabled: true })).toEqual({ enabled: true });
-  });
-
-  it('falls back to disabled for arrays, null, primitives and missing enabled', () => {
-    for (const value of [null, [], [true], true, 1, 'enabled', {}, { enabled: 1 }, { enabled: null }]) {
-      expect(sanitizeDiagnostics(value)).toEqual({ enabled: false });
-    }
-  });
-
-  it('discards unknown keys instead of carrying them forward', () => {
-    expect(sanitizeDiagnostics({ enabled: true, path: '/tmp/other.jsonl' })).toEqual({ enabled: true });
-    expect(Object.keys(sanitizeDiagnostics({ enabled: true, path: 'x' }))).toEqual(['enabled']);
-  });
-
-  it('does not mutate the shared defaults', () => {
-    sanitizeDiagnostics({ enabled: true });
-    expect(DEFAULT_DIAGNOSTICS).toEqual({ enabled: false });
-  });
-});
-
-describe('CLI diagnostics configuration', () => {
+describe('core configuration without diagnostics ownership', () => {
   let root: string;
 
   beforeEach(() => {
@@ -49,37 +19,24 @@ describe('CLI diagnostics configuration', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  const writeModernConfig = (value: unknown): void => {
+  const writeConfig = (value: unknown): void => {
     mkdirSync(join(root, '.agentic', 'kiki'), { recursive: true });
     writeFileSync(join(root, '.agentic', 'kiki', 'config.json'), JSON.stringify(value));
   };
 
-  it('exposes the default in DEFAULT_CONFIG without changing health defaults', () => {
-    expect(DEFAULT_DIAGNOSTICS).toEqual({ enabled: false });
-    expect(DEFAULT_CONFIG.diagnostics).toEqual({ enabled: false });
+  it('has no diagnostics field or default in the core configuration and keeps health defaults', () => {
     expect(DEFAULT_CONFIG.health).toEqual(DEFAULT_HEALTH);
+    expect('diagnostics' in DEFAULT_CONFIG).toBe(false);
   });
 
-  it('returns the default when no config file exists', () => {
-    expect(loadConfig(root).diagnostics).toEqual({ enabled: false });
-    expect(loadConfig(root).health).toEqual(DEFAULT_HEALTH);
+  it('returns the default config when no project config file exists', () => {
+    const config = loadConfig(root);
+    expect(config.health).toEqual(DEFAULT_HEALTH);
+    expect('diagnostics' in config).toBe(false);
   });
 
-  it('loads an enabled project setting', () => {
-    writeModernConfig({ diagnostics: { enabled: true } });
-    expect(loadConfig(root).diagnostics).toEqual({ enabled: true });
-  });
-
-  it('sanitizes invalid loader input instead of trusting it', () => {
-    writeModernConfig({ diagnostics: { enabled: 'true', extra: 'ignored' } });
-    expect(loadConfig(root).diagnostics).toEqual({ enabled: false });
-
-    writeModernConfig({ diagnostics: ['enabled'] });
-    expect(loadConfig(root).diagnostics).toEqual({ enabled: false });
-  });
-
-  it('keeps existing path and health handling while adding diagnostics', () => {
-    writeModernConfig({
+  it('keeps path and health handling while ignoring an existing diagnostics field', () => {
+    writeConfig({
       paths: { source: 'backend/' },
       health: { stuckThresholdMs: 1234 },
       diagnostics: { enabled: true },
@@ -89,10 +46,10 @@ describe('CLI diagnostics configuration', () => {
     expect(config.paths.tests).toBe('tests/');
     expect(config.health.stuckThresholdMs).toBe(1234);
     expect(config.health.absoluteMaxMs).toBe(DEFAULT_HEALTH.absoluteMaxMs);
-    expect(config.diagnostics).toEqual({ enabled: true });
+    expect('diagnostics' in config).toBe(false);
   });
 
-  it('includes disabled diagnostics in wizard-created config without another question', async () => {
+  it('builds a wizard config without diagnostics fields or prompts', async () => {
     const input = new PassThrough();
     const originalStdin = Object.getOwnPropertyDescriptor(process, 'stdin');
     Object.defineProperty(process, 'stdin', { value: input, configurable: true });
@@ -113,8 +70,8 @@ describe('CLI diagnostics configuration', () => {
       input.end();
 
       const config = await pending;
-      expect(config.diagnostics).toEqual({ enabled: false });
       expect(config.health).toEqual(DEFAULT_HEALTH);
+      expect('diagnostics' in config).toBe(false);
       expect(writes.join('').toLowerCase()).not.toContain('diagnostics');
     } finally {
       stdoutSpy.mockRestore();

@@ -27,10 +27,6 @@ export interface KikiHealthConfig {
   logPath: string;
 }
 
-export interface KikiDiagnosticsConfig {
-  enabled: boolean;
-}
-
 export interface KikiConfig {
   projectName: string;
   language: string;
@@ -42,7 +38,6 @@ export interface KikiConfig {
   };
   paths: KikiPaths;
   health: KikiHealthConfig;
-  diagnostics: KikiDiagnosticsConfig;
 }
 
 export const DEFAULT_PATHS: KikiPaths = {
@@ -70,23 +65,6 @@ export const DEFAULT_HEALTH: KikiHealthConfig = {
   logPath: '.agentic/kiki/health_log.jsonl',
 };
 
-export const DEFAULT_DIAGNOSTICS: KikiDiagnosticsConfig = {
-  enabled: false,
-};
-
-/**
- * Sanitizes the diagnostics section with the same safe-fallback pattern as the
- * runtime health settings: only an explicit boolean enables collection, and
- * unknown fields are discarded rather than trusted.
- */
-export function sanitizeDiagnostics(raw: unknown): KikiDiagnosticsConfig {
-  const out: KikiDiagnosticsConfig = { ...DEFAULT_DIAGNOSTICS };
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
-  const source = raw as Record<string, unknown>;
-  if (typeof source.enabled === 'boolean') out.enabled = source.enabled;
-  return out;
-}
-
 /**
  * Kiki version. MUST be kept in sync with package.json on every release. The
  * published package ships only dist/ (see package.json "files"), so a globally
@@ -106,7 +84,6 @@ export const DEFAULT_CONFIG: KikiConfig = {
   },
   paths: DEFAULT_PATHS,
   health: DEFAULT_HEALTH,
-  diagnostics: DEFAULT_DIAGNOSTICS,
 };
 
 export const DEFAULT_ALIGNMENT = {
@@ -139,13 +116,17 @@ export function loadConfig(targetPath: string): KikiConfig {
   if (!existsSync(configPath)) return { ...DEFAULT_CONFIG };
   try {
     const raw = JSON.parse(readFileSync(configPath, 'utf-8'));
-    const { riskMatrix: _discardedRiskMatrix, models: _discardedModels, ...rest } = raw;
+    const {
+      riskMatrix: _discardedRiskMatrix,
+      models: _discardedModels,
+      diagnostics: _discardedDiagnostics,
+      ...rest
+    } = raw;
     return {
       ...DEFAULT_CONFIG,
       ...rest,
       paths: { ...DEFAULT_PATHS, ...(rest.paths ?? {}) },
       health: { ...DEFAULT_HEALTH, ...(rest.health ?? {}) },
-      diagnostics: sanitizeDiagnostics(rest.diagnostics),
     };
   } catch {
     return { ...DEFAULT_CONFIG };
@@ -501,11 +482,12 @@ Dispatch the correct subagent via the \`subagent\` tool. Do not write code, impl
 Before every dispatch, determine the artifact's owner and its native Location: documentation to the historian, implementation to the builder, and reviewer/escalation reports to the main checkout. An absolute path, a shell \`cd\`, or a path named in the prompt is not a Location. Create task worktrees natively through OpenCode; after that native creation, move the current orchestrator session there with the native session-move operation and wait for the effective boundary before dispatching. The canonical \`${p.taskRegistry}\` remains the single main-owned source; never copy it into a worktree. Before a registry write, switch the native effective Location back to main, write the registry there, and then return to the task worktree before any further worktree dispatch, just as you return from a main-owned report. Before a reviewer or escalation main-report dispatch, switch to the main checkout through the same native route and have the reviewer or escalation — not the orchestrator — inspect the target diff read-only and save the report in main. If worktree creation and the session move are exposed only through Code Mode, the only Code Mode exception is two separate execute actions with exactly one intended native call each: first \`tools.opencode.worktree_create\`, then a separate \`tools.opencode.session.move\` for your own session, and wait for the effective boundary before dispatching. No arbitrary JavaScript, search, other tools or general Code Mode. If native creation or movement is unavailable, denied or cannot be confirmed, report the exact Location blocker and dispatch nothing for that target; do not use \`cd\`, an absolute-path write, copied config, extra grants, a shell/API route, delegation or another agent to work around it.
 
 ## Dispatch Labels and Requested Comparisons
-- Prefix every dispatch description with \`[task:<taskId> <kind>]\`, where the task ID uses the existing task identity and the kind is \`initial\` | \`fix\` | \`review\`. Comparison runs use \`[task:<taskId> <kind> cmp:<groupId>]\`. \`cmp\` is an independent field and never overwrites the task ID or kind. Keep the whole description within the 3–5-word rule; a malformed or missing label logs \`unknown\`. Examples: \`[task:diag fix] Correct regression now\` and \`[task:diag review cmp:trial] Check changes\`. No new registry counters are introduced.
+- **Diagnostics plugin gate:** The label and ledger rules in this section apply only when the current project has opted in to the optional diagnostics plugin, meaning its \`.agentic/kiki/config.json\` sets \`diagnostics.enabled\` to \`true\`. Read that setting before the first dispatch of a session and keep the result for the session. Without the opt-in, dispatch descriptions carry no label prefix and no comparison marker is written.
+- Only when the project has opted in to the diagnostics plugin, prefix every dispatch description with \`[task:<taskId> <kind>]\`, where the task ID uses the existing task identity and the kind is \`initial\` | \`fix\` | \`review\`. Comparison runs use \`[task:<taskId> <kind> cmp:<groupId>]\`. \`cmp\` is an independent field and never overwrites the task ID or kind. Keep the whole description within the 3–5-word rule; a malformed or missing label logs \`unknown\`. Examples: \`[task:diag fix] Correct regression now\` and \`[task:diag review cmp:trial] Check changes\`. No new registry counters are introduced.
 - Only when the user explicitly requests a comparison, obtain the task text, chosen variants and starting revision from the user. You are dispatch-only: delegate preparation and execution to existing authorized builders, or use user-prepared directories. Each trial uses a fresh separate worktree at the same starting revision. These worktrees are not sandboxes; commands run under ordinary permissions, and there is no invented subagent working-directory argument.
 - **Orchestrator dispatch:** Dispatch a paid comparison run only if the user expressly approves incurring charges for that specific run. With that approval, dispatch the run through the existing authorized workflow. If the requested model or dispatch is unavailable, report the specific blocker.
 - **Preparation and cleanup:** Preparation and cleanup do not launch comparison runs. Preserve user changes and report dirty or untracked limitations. Use no hidden model selection, global routing edits or automatic commits.
-- **Ledger:** When collection is enabled and writing the ledger is permitted, the preparation builder appends one metadata-only comparison marker using the existing \`createLedgerWriter\`: task and group with the known starting commit and any genuinely available result commit. That marker records supplied context, not a verified dispatch-to-session binding. When collection is off, no marker is written; never copy prompts, diffs or source.
+- **Ledger:** Only when the project has opted in to the diagnostics plugin and writing the ledger is permitted, the preparation builder appends one metadata-only comparison marker using the plugin's \`createLedgerWriter\`: task and group with the known starting commit and any genuinely available result commit. The builder locates the built plugin directory with \`opencode plugin list\` (entry \`kiki-diagnostics\`, resolving its SOURCE to the built \`dist/ledger.js\`). That marker records supplied context, not a verified dispatch-to-session binding. When the project has not opted in, no marker is written; never copy prompts, diffs or source.
 - Use the summary to compare metadata and per-session statistics side by side only. Without a verified dispatch-to-child binding, token attribution stays unknown; state that and never claim equal quality, savings or equivalence. This adds no new CLI command, runner or subagent argument.
 
 ## Process

@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { parse } from 'jsonc-parser';
 import { update } from '../../src/cli/commands/update';
 import { currentPackageSpec } from '../../src/cli/oc2-registration';
-import { parseDispatchLabels } from '../../src/diagnostics/ledger';
 
 describe('global update command', () => {
   let root: string;
@@ -43,18 +42,17 @@ describe('global update command', () => {
     expect(orchestrator).toContain('worktrees are not sandboxes');
     expect(orchestrator).toContain('Die Regeln aus Main gelten auch im Worktree.');
     expect(orchestrator).toContain('Delegation nur an die sieben Kiki-Rollen.');
+    expect(orchestrator).toContain('**Diagnostics plugin gate:**');
+    expect(orchestrator).toContain('sets `diagnostics.enabled` to `true`');
+    expect(orchestrator).toContain('Only when the project has opted in to the diagnostics plugin, prefix every dispatch description');
+    expect(orchestrator).toContain('Only when the project has opted in to the diagnostics plugin and writing the ledger is permitted');
+    expect(orchestrator).toContain('the preparation builder appends one metadata-only comparison marker using the plugin\'s `createLedgerWriter`');
+    expect(orchestrator).toContain('opencode plugin list');
+    const gateLine = orchestrator.split('\n').find(line => line.startsWith('- **Diagnostics plugin gate:**'));
+    expect(gateLine).toBeDefined();
+    expect(gateLine).not.toContain('opencode plugin list');
     expect(implementer).toContain('Die Regeln aus Main gelten auch im Worktree.');
     expect(implementer).toContain('Behavioral rule: Do not circumvent publishing/Deploy-route approval');
-    expect(parseDispatchLabels('[task:diag fix] Correct regression now')).toEqual({
-      taskId: 'diag',
-      kind: 'fix',
-      comparisonGroup: 'unknown',
-    });
-    expect(parseDispatchLabels('[task:diag review cmp:trial] Check changes')).toEqual({
-      taskId: 'diag',
-      kind: 'review',
-      comparisonGroup: 'trial',
-    });
 
     expect(implementer).not.toContain('[task:<taskId> <kind>]');
     expect(implementer).not.toContain('createLedgerWriter');

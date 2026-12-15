@@ -1,19 +1,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  DEFAULT_HEALTH,
-  DEFAULT_PATHS,
-  loadConfig,
-  type KikiConfig,
-} from '../config.js';
-import {
   LEDGER_RELATIVE_PATH,
   readLedger,
   type ComparisonRecord,
   type DispatchRecord,
   type LedgerRecord,
   type SessionRecord,
-} from '../../diagnostics/ledger.js';
+} from './ledger.js';
+import { loadProjectConfig, type ProjectConfigValues } from './project-config.js';
 
 const SAFE_IDENTIFIER = /^[A-Za-z0-9._:-]{1,128}$/;
 const SAFE_REASON = /^[A-Za-z0-9._:-]{1,64}$/;
@@ -370,16 +365,16 @@ function tokenLine(session: SessionRecord): string {
 
 function printLedgerSummary(
   projectPath: string,
-  config: KikiConfig,
+  config: ProjectConfigValues,
   records: LedgerRecord[],
   skipped: number,
   ledgerExists: boolean,
 ): void {
-  console.log(`collection=${config.diagnostics.enabled ? 'enabled' : 'disabled'}`);
+  console.log(`collection=${config.diagnosticsEnabled ? 'enabled' : 'disabled'}`);
   const ledgerPath = join(projectPath, LEDGER_RELATIVE_PATH);
   if (!ledgerExists) {
     console.log(`ledger=${ledgerPath} no ledger data`);
-    if (config.diagnostics.enabled) {
+    if (config.diagnosticsEnabled) {
       console.log(
         'observationGap=collection enabled but no ledger is available; cannot tell whether writes failed or no child ran',
       );
@@ -456,9 +451,7 @@ function printLedgerSummary(
     );
   }
 
-  const healthPath = typeof config.health.logPath === 'string' && config.health.logPath.length > 0
-    ? config.health.logPath
-    : DEFAULT_HEALTH.logPath;
+  const healthPath = config.healthLogPath;
   const resolvedHealthPath = join(projectPath, healthPath);
   const health = readHealth(projectPath, healthPath);
   console.log('=== Watchdog incidents ===');
@@ -490,9 +483,7 @@ function printLedgerSummary(
     }
   }
 
-  const registryPath = typeof config.paths.taskRegistry === 'string' && config.paths.taskRegistry.length > 0
-    ? config.paths.taskRegistry
-    : DEFAULT_PATHS.taskRegistry;
+  const registryPath = config.taskRegistryPath;
   const resolvedRegistryPath = join(projectPath, registryPath);
   const registry = readRegistry(projectPath, registryPath);
   const invocations = taskInvocations(dispatches);
@@ -546,7 +537,7 @@ export async function stats(projectPath = '.'): Promise<number> {
     }
   }
 
-  const config = loadConfig(projectPath);
+  const config = loadProjectConfig(projectPath);
   const ledger = readLedger(projectPath);
   if (ledger.readError !== null) {
     console.log('ledger=unavailable (read error)');
