@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { prepareRelease, type ReleaseDeps } from '../../src/cli/commands/release';
-import type { CommandRunner } from '../../src/cli/release-candidate';
-import type { ReleaseOptions } from '../../src/cli/release-policy';
+import { prepareRelease, type ReleaseDeps } from '../../src/commands/release';
+import type { CommandRunner } from '../../src/release-candidate';
+import type { ReleaseOptions } from '../../src/release-policy';
 import {
   createReleaseFixture,
   releaseTempRoots,

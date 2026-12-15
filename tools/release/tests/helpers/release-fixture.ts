@@ -23,7 +23,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import type { CommandRunner, CommandResult } from '../../src/cli/release-candidate';
+import type { CommandRunner, CommandResult } from '../../src/release-candidate';
 
 const execFileAsync = promisify(execFile);
 

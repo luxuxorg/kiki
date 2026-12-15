@@ -50,7 +50,7 @@ describe('lint foundation contract', () => {
 
     expect(pkg.devDependencies.eslint).toBe('^9.39.4');
     expect(pkg.devDependencies['typescript-eslint']).toBe('^8.62.0');
-    expect(pkg.scripts.lint).toBe('eslint "src/**/*.ts"');
+    expect(pkg.scripts.lint).toBe('eslint "src/**/*.ts" "tools/*/src/**/*.ts"');
     expect(pkg.scripts.lint).not.toContain('tests/');
     expect(pkg.engines.node).toBe('>=22.0.0');
   });
@@ -60,7 +60,7 @@ describe('lint foundation contract', () => {
 
     expect(source).toContain('typescript-eslint');
     expect(source).toContain('configs.recommended');
-    expect(source).toContain("files: ['src/**/*.ts']");
+    expect(source).toContain("files: ['src/**/*.ts', 'tools/*/src/**/*.ts']");
     expect(source).toContain("'@typescript-eslint/no-explicit-any': 'off'");
     expect(source).toContain("'@typescript-eslint/no-unused-vars': [");
     expect(source).toContain("args: 'all'");

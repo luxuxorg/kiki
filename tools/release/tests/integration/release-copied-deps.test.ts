@@ -8,11 +8,12 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   createCandidate,
   readGit,
   type Candidate,
-} from '../../src/cli/release-candidate';
+} from '../../src/release-candidate';
 import {
   createReleaseFixture,
   fixtureRunner,
@@ -21,7 +22,8 @@ import {
   type SnapshotEntry,
 } from '../helpers/release-fixture';
 
-const WORKSPACE_NODE_MODULES = resolve('node_modules');
+const REPO_ROOT = resolve(fileURLToPath(new URL('../../../..', import.meta.url)));
+const WORKSPACE_NODE_MODULES = join(REPO_ROOT, 'node_modules');
 const TEST_TIMEOUT = 120_000;
 
 // Vitest 4 writes its own runner cache under node_modules/.vite while the

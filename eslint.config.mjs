@@ -14,10 +14,10 @@ export default tseslint.config(
   },
   ...tseslint.configs.recommended.map((config) => ({
     ...config,
-    files: ['src/**/*.ts'],
+    files: ['src/**/*.ts', 'tools/*/src/**/*.ts'],
   })),
   {
-    files: ['src/**/*.ts'],
+    files: ['src/**/*.ts', 'tools/*/src/**/*.ts'],
     rules: {
       'no-unused-vars': 'off',
       '@typescript-eslint/no-explicit-any': 'off',

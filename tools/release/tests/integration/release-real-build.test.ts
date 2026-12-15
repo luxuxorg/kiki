@@ -2,13 +2,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   createCandidate,
   readGit,
   type Candidate,
   type CommandRunner,
-} from '../../src/cli/release-candidate';
-import { runCandidateGates, type GateResult } from '../../src/cli/release-gates';
+} from '../../src/release-candidate';
+import { runCandidateGates, type GateResult } from '../../src/release-gates';
 import {
   createReleaseFixture,
   fixtureRunner,
@@ -19,7 +20,8 @@ const enabled = process.env.KIKI_RELEASE_TEST_REAL_TSC === '1';
 const TIMEOUT = 120_000;
 const NEXT = '2.0.0';
 const DATE = '2026-11-04';
-const TYPESCRIPT_SOURCE = resolve('node_modules/typescript');
+const REPO_ROOT = resolve(fileURLToPath(new URL('../../../..', import.meta.url)));
+const TYPESCRIPT_SOURCE = join(REPO_ROOT, 'node_modules', 'typescript');
 
 const FIXTURE_PACKAGE = `${JSON.stringify(
   {

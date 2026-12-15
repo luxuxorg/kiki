@@ -5,13 +5,13 @@ import { join } from 'node:path';
 import {
   createCandidate,
   type Candidate,
-} from '../../src/cli/release-candidate';
+} from '../../src/release-candidate';
 import {
   createReleaseFixture,
   fixtureRunner,
   type ReleaseFixture,
 } from '../helpers/release-fixture';
-import { readGit } from '../../src/cli/release-candidate';
+import { readGit } from '../../src/release-candidate';
 
 const control = vi.hoisted(() => ({
   forbidReads: new Set<string>(),

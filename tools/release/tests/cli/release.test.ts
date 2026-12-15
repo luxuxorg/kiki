@@ -17,10 +17,11 @@ import {
 import { chmod, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { prepareRelease, release, type ReleaseDeps } from '../../src/cli/commands/release';
-import type { CommandResult, CommandRunner } from '../../src/cli/release-candidate';
-import type { GateResult } from '../../src/cli/release-gates';
-import type { ReleaseOptions } from '../../src/cli/release-policy';
+import { fileURLToPath } from 'node:url';
+import { prepareRelease, release, type ReleaseDeps } from '../../src/commands/release';
+import type { CommandResult, CommandRunner } from '../../src/release-candidate';
+import type { GateResult } from '../../src/release-gates';
+import type { ReleaseOptions } from '../../src/release-policy';
 import {
   assertFixturePathSafe,
   createReleaseFixture,
@@ -73,6 +74,9 @@ let testTmp: string;
 let syntheticHome: string;
 let originalEnv: Record<string, string | undefined>;
 let cliBuildRoot: string | undefined;
+let toolCliPath: string | undefined;
+let coreCliPath: string | undefined;
+const REPO_ROOT = resolve(fileURLToPath(new URL('../../../..', import.meta.url)));
 
 function hash(bytes: Buffer): string {
   return createHash('sha256').update(bytes).digest('hex');
@@ -425,18 +429,28 @@ afterAll(() => {
 });
 
 beforeAll(async () => {
-  const repository = resolve(process.cwd());
+  const repository = REPO_ROOT;
   const typescript = join(repository, 'node_modules', 'typescript', 'bin', 'tsc');
   const output = mkdtempSync(join(tmpdir(), 'kiki-release-cli-'));
   cliBuildRoot = output;
-  const compiled = join(output, 'dist');
+  const toolCompiled = join(output, 'tool-dist');
   execFileSync(
     process.execPath,
-    [typescript, '-p', join(repository, 'tsconfig.json'), '--outDir', compiled, '--pretty', 'false'],
+    [typescript, '-p', join(repository, 'tools', 'release', 'tsconfig.json'), '--outDir', toolCompiled, '--pretty', 'false'],
     { cwd: repository, stdio: 'pipe' },
   );
-  writeFileSync(join(compiled, 'package.json'), '{"type":"module"}\n');
-  symlinkSync(join(repository, 'node_modules'), join(compiled, 'node_modules'), 'dir');
+  writeFileSync(join(toolCompiled, 'package.json'), '{"type":"module"}\n');
+  symlinkSync(join(repository, 'node_modules'), join(toolCompiled, 'node_modules'), 'dir');
+  toolCliPath = join(toolCompiled, 'cli.js');
+  const coreCompiled = join(output, 'core-dist');
+  execFileSync(
+    process.execPath,
+    [typescript, '-p', join(repository, 'tsconfig.json'), '--outDir', coreCompiled, '--pretty', 'false'],
+    { cwd: repository, stdio: 'pipe' },
+  );
+  writeFileSync(join(coreCompiled, 'package.json'), '{"type":"module"}\n');
+  symlinkSync(join(repository, 'node_modules'), join(coreCompiled, 'node_modules'), 'dir');
+  coreCliPath = join(coreCompiled, 'cli', 'index.js');
 }, 180_000);
 
 describe('release root guard and early failures', () => {
@@ -1306,20 +1320,28 @@ describe('apply command', () => {
 });
 
 describe('report and real CLI subprocess fixtures', () => {
-  function runCli(args: string[], cwd: string) {
-    return spawnSync(process.execPath, [join(cliBuildRoot as string, 'dist', 'cli', 'index.js'), ...args], {
+  function runToolCli(args: string[], cwd: string) {
+    return spawnSync(process.execPath, [toolCliPath as string, ...args], {
       cwd,
       env: { ...process.env },
       encoding: 'utf8',
     });
   }
 
-  it('prints help with no side effects and exits 0', () => {
+  function runCoreCli(args: string[], cwd: string) {
+    return spawnSync(process.execPath, [coreCliPath as string, ...args], {
+      cwd,
+      env: { ...process.env },
+      encoding: 'utf8',
+    });
+  }
+
+  it('prints tool help with no side effects and exits 0', () => {
     const before = sourceState();
-    const result = runCli(['release', '--help'], testTmp);
+    const result = runToolCli(['--help'], testTmp);
 
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain('Usage: kiki release');
+    expect(result.stdout).toContain('Usage: npm run release --');
     expect(result.stdout).toContain('--security-exception <reason>');
     expect(result.stderr).toBe('');
     expectSourceUnchanged(before);
@@ -1327,7 +1349,7 @@ describe('report and real CLI subprocess fixtures', () => {
   });
 
   it('rejects invalid release options with exit code 1 and a clean error', () => {
-    const result = runCli(['release', '--bogus'], testTmp);
+    const result = runToolCli(['--bogus'], testTmp);
 
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(/unsupported argument '--bogus'/);
@@ -1338,15 +1360,29 @@ describe('report and real CLI subprocess fixtures', () => {
   it('refuses to run outside a Kiki checkout without creating a candidate', () => {
     const outside = join(testTmp, 'not-kiki');
     mkdirSync(outside, { recursive: true });
-    const result = runCli(['release'], outside);
+    const result = runToolCli([], outside);
 
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(/not a Kiki source checkout/);
     expectNoCandidateState();
   });
 
+  it('removes release from the core CLI', () => {
+    const before = sourceState();
+    const help = runCoreCli(['--help'], testTmp);
+    expect(help.status).toBe(0);
+    expect(help.stdout).not.toMatch(/\brelease\b/);
+    expect(help.stderr).toBe('');
+    const removed = runCoreCli(['release'], testTmp);
+    expect(removed.status).toBe(1);
+    expect(removed.stdout).not.toMatch(/\brelease\b/);
+    expect(removed.stderr).toBe('');
+    expectSourceUnchanged(before);
+    expectNoCandidateState();
+  });
+
   it('keeps production code free of fixture writers and non-allowlisted git commands', () => {
-    const source = readFileSync(join(process.cwd(), 'src/cli/commands/release.ts'), 'utf8');
+    const source = readFileSync(new URL('../../src/commands/release.ts', import.meta.url), 'utf8');
     expect(source).not.toMatch(/tests\/helpers|release-fixture|execFileSync|spawnSync|\bnpx\b/);
     expect(source).not.toMatch(/readGit\([^)]*['"](?:commit|tag|push|fetch|publish)['"]/);
     expect(source).toMatch(/prepareRelease/);

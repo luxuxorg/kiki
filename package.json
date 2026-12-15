@@ -42,7 +42,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "cli": "node dist/cli/index.js",
-    "lint": "eslint \"src/**/*.ts\""
+    "release": "tsc -p tools/release/tsconfig.json && node tools/release/dist/cli.js",
+    "test:release": "vitest run --config tools/release/vitest.config.ts",
+    "lint": "eslint \"src/**/*.ts\" \"tools/*/src/**/*.ts\""
   },
   "devDependencies": {
     "@opencode/plugin": "2.2.6",

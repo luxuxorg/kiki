@@ -21,11 +21,11 @@ import {
   createCandidate,
   readGit,
   type Candidate,
-} from '../../src/cli/release-candidate';
+} from '../../src/release-candidate';
 import {
   applyCandidate,
   scanDistCollisions,
-} from '../../src/cli/release-apply';
+} from '../../src/release-apply';
 import {
   createReleaseFixture,
   fixtureRunner,
@@ -780,7 +780,7 @@ describe('rollback verification failure reporting', () => {
 
 describe('source safety invariants', () => {
   it('keeps apply free of production git writers and subprocess runners', () => {
-    const source = readFileSync(join(process.cwd(), 'src/cli/release-apply.ts'), 'utf8');
+    const source = readFileSync(new URL('../../src/release-apply.ts', import.meta.url), 'utf8');
     expect(source).not.toMatch(/node:child_process|execFile|spawnSync|\bspawn\(|readGit\(/);
     expect(source).toMatch(/export async function scanDistCollisions/);
     expect(source).toMatch(/export async function applyCandidate/);

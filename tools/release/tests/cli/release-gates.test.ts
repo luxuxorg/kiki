@@ -22,13 +22,13 @@ import {
   type Candidate,
   type CommandResult,
   type CommandRunner,
-} from '../../src/cli/release-candidate';
+} from '../../src/release-candidate';
 import {
   createAuditInvocation,
   runCandidateGates,
   validateCandidate,
   type GateResult,
-} from '../../src/cli/release-gates';
+} from '../../src/release-gates';
 import {
   createReleaseFixture,
   fixtureRunner,
@@ -1077,7 +1077,7 @@ describe('invariants and validateCandidate', () => {
 
 describe('production boundary', () => {
   it('does not import the test fixture helper from production gate code', () => {
-    const source = readFileSync(join(process.cwd(), 'src/cli/release-gates.ts'), 'utf8');
+    const source = readFileSync(new URL('../../src/release-gates.ts', import.meta.url), 'utf8');
     expect(source).not.toContain('release-fixture');
     expect(source).not.toContain("'npx'");
     expect(source).not.toContain('npm install');

@@ -23,7 +23,7 @@ import {
   snapshotTree,
   type Candidate,
   type CommandRunner,
-} from '../../src/cli/release-candidate';
+} from '../../src/release-candidate';
 import {
   createReleaseFixture,
   fixtureRunner,
@@ -834,7 +834,7 @@ describe('snapshotTree and changedPaths', () => {
 
 describe('production boundary', () => {
   it('does not import the test fixture helper from production candidate code', () => {
-    const source = readFileSync(new URL('../../src/cli/release-candidate.ts', import.meta.url), 'utf8');
+    const source = readFileSync(new URL('../../src/release-candidate.ts', import.meta.url), 'utf8');
     expect(source).not.toContain('tests/helpers');
     expect(source).not.toContain('release-fixture');
     expect(source).not.toMatch(/from ['"][^'"]*tests\//);

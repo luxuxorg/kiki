@@ -6,7 +6,7 @@ import {
   prepareChangelog,
   transformVersions,
   type Commit,
-} from '../../src/cli/release-policy';
+} from '../../src/release-policy';
 
 function commit(hash: string, subject: string, body = ''): Commit {
   return { hash, subject, body };

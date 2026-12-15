@@ -65,7 +65,7 @@ const PRESERVED_BACKUP_PREFIX = 'kiki-release-backup-';
 // enclosing release disposes that tree recursively.
 const CANDIDATE_RUN_ROOT_PREFIX = 'kiki-candidate-';
 const HELP_LINES = [
-  'Usage: kiki release [--apply] [--bump auto|major|minor|patch] [--since <ref>] [--security-exception <reason>]',
+  'Usage: npm run release -- [--apply] [--bump auto|major|minor|patch] [--since <ref>] [--security-exception <reason>]',
   '',
   'Validates a fully transformed release candidate in an isolated temporary copy.',
   'The default is a dry run; --apply copies the verified candidate back with rollback.',

@@ -2,6 +2,7 @@
 .worktrees/
 worktrees/
 node_modules/
+tools/*/dist/
 tmp/
 .agentic/cache/
 .agentic/routing_log.jsonl

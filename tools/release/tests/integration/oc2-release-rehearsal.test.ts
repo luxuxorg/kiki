@@ -14,14 +14,15 @@ import {
 import { chmod, lstat, mkdir, readFile, readdir, readlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { applyEdits, modify } from 'jsonc-parser';
-import { prepareRelease, type ReleaseDeps } from '../../src/cli/commands/release';
+import { prepareRelease, type ReleaseDeps } from '../../src/commands/release';
 import {
   parseReleaseArgs,
   decideVersion,
-} from '../../src/cli/release-policy';
-import type { CommandResult, CommandRunner } from '../../src/cli/release-candidate';
+} from '../../src/release-policy';
+import type { CommandResult, CommandRunner } from '../../src/release-candidate';
 import {
   assertFixturePathSafe,
   fixtureRunner,
@@ -35,7 +36,7 @@ const TIMEOUT = 900_000;
 const BASELINE = 'e2bf396df5a14657f34f55c78b31819be10b9c05';
 const SYNTHETIC_VERSION = '2.4.0';
 const RELEASE_VERSION = '3.0.0';
-const CHECKOUT = resolve('.');
+const CHECKOUT = resolve(fileURLToPath(new URL('../../../..', import.meta.url)));
 const REAL_NODE_MODULES = join(CHECKOUT, 'node_modules');
 const REHEARSAL_ARTIFACTS = process.env.KIKI_RELEASE_REHEARSAL_ARTIFACTS_DIR
   ? resolve(process.env.KIKI_RELEASE_REHEARSAL_ARTIFACTS_DIR)
@@ -524,7 +525,7 @@ describe.skipIf(!ENABLED)('isolated 2.4.0 to 3.0.0 OC2 release rehearsal', () =>
           files: manifest,
         });
         expect(manifest.some((relativePath) => relativePath === 'src/server/index.ts')).toBe(true);
-        expect(manifest.some((relativePath) => relativePath === 'tests/integration/oc2-release-rehearsal.test.ts')).toBe(true);
+        expect(manifest.some((relativePath) => relativePath === 'tools/release/tests/integration/oc2-release-rehearsal.test.ts')).toBe(true);
         expect(copied.excludedLiveConfigs).toContain('opencode.jsonc');
         for (const relativePath of manifest) {
           expect(hasSecretSegment(relativePath)).toBe(false);

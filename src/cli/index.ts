@@ -5,7 +5,6 @@ import { update } from './commands/update.js';
 import { status } from './commands/status.js';
 import { stats } from './commands/stats.js';
 import { verify } from './commands/verify.js';
-import { release } from './commands/release.js';
 import { doctor } from './commands/doctor.js';
 import { reset } from './commands/reset.js';
 
@@ -40,9 +39,6 @@ async function main() {
     case 'doctor':
       await doctor(args[1] ?? '.');
       break;
-    case 'release':
-      await release(args.slice(1));
-      break;
     default:
       console.log(`Usage: kiki <command>
 Commands:
@@ -54,8 +50,7 @@ Commands:
   status [path]       Show global/project configuration
   stats [path]        Summarize local usage diagnostics (read-only)
   verify <file>        Check for TBDs/TODOs/placeholders
-  doctor [path]        Validate config, paths, agent files, and skills
-  release [options]    Validate (default) or apply a local release candidate`);
+  doctor [path]        Validate config, paths, agent files, and skills`);
       process.exitCode = !command || command === '--help' || command === '-h' ? 0 : 1;
   }
 }

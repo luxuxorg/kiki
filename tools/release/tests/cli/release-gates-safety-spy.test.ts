@@ -7,8 +7,8 @@ import {
   createCandidate,
   readGit,
   type Candidate,
-} from '../../src/cli/release-candidate';
-import { validateCandidate } from '../../src/cli/release-gates';
+} from '../../src/release-candidate';
+import { validateCandidate } from '../../src/release-gates';
 import {
   createReleaseFixture,
   fixtureRunner,
