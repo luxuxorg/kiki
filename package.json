@@ -1,6 +1,6 @@
 {
   "name": "kiki",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "description": "OpenCode 2 agent orchestration: native agents, structured workflow, role permissions and a /kiki model menu",
   "license": "MIT",
   "keywords": [
